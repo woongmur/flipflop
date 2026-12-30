@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -14,6 +15,7 @@ from . import flipperlink, phone
 from .canvas import Canvas
 from .core import Engagement, Finding, Module, load_modules
 from .pages import Glitch, Home, List, Notice, Page, Running, Text
+from .prep import Prep
 from .report import LABEL, save
 from .scope import ScopeError
 
@@ -38,7 +40,11 @@ class Device:
             page = self._stack[-1]
             if page is self._home:
                 self._reload()
-            if key == "back" or (key == "left" and page is not self._home):
+            if getattr(page, "mode", None) in ("done", "error") and len(self._stack) > 1:
+                self._stack.pop()           # a finished prep screen: any key closes it
+            elif getattr(page, "capture_keys", False):
+                page.key(key)               # e.g. the on-screen keyboard owns left/back
+            elif key == "back" or (key == "left" and page is not self._home):
                 if len(self._stack) > 1 and not page.busy:
                     self._stack.pop()
             else:
@@ -171,13 +177,56 @@ class Device:
 
     def _phone(self, p: phone.Phone) -> None:
         plan, blocked = phone.plan(p), phone.check(self.eng, p)
+        if plan.step and not blocked:        # FLIPFLOP can run this one: the button screen
+            self._stack.append(self._prep_screen(p, plan))
+            return
         rows = [("head", plan.summary), *(("body", n) for n in plan.notes)]
         if blocked:
             rows += [("label", "잠김"), ("body", blocked)]
-        elif plan.step:
+        elif plan.tool not in ("-", ""):
             rows += [("label", "셸에서 실행"), ("body", f"flipflop phone prep {p.serial}")]
         rows += [("label", "기기"), ("body", f"{p.model} / {p.version}"), ("body", p.serial)]
         self._stack.append(Text("진단폰", rows, plan.tool))
+
+    def _prep_screen(self, p: phone.Phone, plan: phone.Plan) -> Prep:
+        """The themed Root!/JailBreak! screen; the button runs the real Workshop."""
+        label = f"{p.model or p.serial} / {p.version}".strip(" /")
+        page = Prep(p.os, plan.tool, label, lambda pw: None)
+
+        def on_start(password: str) -> None:
+            eng = self.eng
+
+            def say(line: str) -> None:
+                with self._lock:
+                    page.say(line)
+
+            def report(pct: float) -> None:
+                with self._lock:
+                    page.set_percent(pct)
+
+            def work() -> None:
+                try:
+                    shop = phone.Workshop(eng, p.serial, lambda _q: p.serial,
+                                          lambda _q: password, say, report)
+                    shop.prep()
+                    with self._lock:
+                        page.finish(True, "준비 완료")
+                except Exception as exc:     # the UI must never go down
+                    with self._lock:
+                        page.finish(False, str(exc) or type(exc).__name__)
+
+            def pace() -> None:              # keep the bar moving between real milestones
+                while page.mode == "run":
+                    with self._lock:
+                        if page.percent < 92:
+                            page.set_percent(page.percent + 1)
+                    time.sleep(0.5)
+
+            threading.Thread(target=work, daemon=True).start()
+            threading.Thread(target=pace, daemon=True).start()
+
+        page.on_start = on_start
+        return page
 
     def _results(self, title: str, found: list[Finding]) -> Page:
         if not found:

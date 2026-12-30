@@ -27,6 +27,10 @@ class Prep:
 
     busy = False
 
+    @property
+    def capture_keys(self) -> bool:
+        return self.mode == "keys"           # the keyboard owns every key, back included
+
     def __init__(self, os: str, tool: str, label: str, on_start: Callable[[str], None],
                  preview: bool = False):
         self.os, self.tool, self.label, self.on_start = os, tool, label, on_start

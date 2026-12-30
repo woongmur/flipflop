@@ -20,7 +20,7 @@ import warnings
 from pathlib import Path
 from unittest import mock
 
-from flipflop import flipperlink, phone, report, secret
+from flipflop import flipperlink, phone, prep, report, secret
 from flipflop.core import Engagement, Finding, Target, load_modules
 from flipflop.device import Device
 from flipflop.scope import ScopeError
@@ -199,6 +199,39 @@ class FrontEndTests(Base):
         self.assertIn("조치", dev.describe())
         self.assertEqual(len(dev.frame().packed()), WIDTH * HEIGHT // 4)
         self.assertIn("고정 코드", report.build(dev.eng))
+
+    def test_device_prep_screen_runs_workshop(self):
+        self.eng(devices='["SER123"]')
+        dev = Device(self.root)
+        p = phone.Phone("SER123", "ios", "ready", "iPhone X", "16.3", {"chip": "t8015", "passcode": "false"})
+        seen = {}
+
+        class FakeShop:
+            def __init__(s, eng, serial, ask, secret_, say, report):
+                seen["pw"], seen["serial"] = secret_(""), serial
+                s.report, s.say = report, say
+
+            def prep(s):
+                s.say("DFU 확인")
+                s.report(50)
+                seen["ran"] = True
+
+        self.enterContext(mock.patch.object(phone, "check", lambda e, ph: ""))
+        self.enterContext(mock.patch.object(phone, "Workshop", FakeShop))
+        dev._phone(p)
+        page = dev._stack[-1]
+        self.assertIsInstance(page, prep.Prep)
+        self.assertEqual(page.button, "JailBreak!")
+        for key in ("ok", "ok", "back", "down", "ok"):  # open kbd, type '1', close, button, go
+            dev.press(key)
+        deadline = time.time() + 5
+        while page.mode == "run" and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(page.mode, "done")
+        self.assertEqual(seen, {"pw": "1", "serial": "SER123", "ran": True})
+        self.assertEqual(len(dev.frame().packed()), WIDTH * HEIGHT // 4)
+        dev.press("ok")                 # any key closes the finished screen
+        self.assertIsNot(dev._stack[-1], page)
 
     def test_untrusted_text(self):
         self.assertNotIn("\x1b", Finding("info", "a\x1b[31m\n# b").title)

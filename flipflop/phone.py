@@ -31,20 +31,24 @@ CHIPS = {"s5l8960x": 7, "t7000": 8, "t7001": 8, "s8000": 9, "s8001": 9, "s8003":
 # checkm8 tools use the A7-A11 bootrom exploit, so they do not care about the
 # iOS version for patching and are the most reliable; palera1n is the only one
 # FLIPFLOP runs itself. The rest install as a sideloaded app on the phone, which
-# USB cannot drive, so we give guidance. Ranges route to the right tool; always
-# verify the exact device and build on the tool's own support list.
-#          name         chip      iOS version         family      step
+# USB cannot drive, so we give guidance. The `access` column is what matters for
+# testing: "rootful" writes to the real / (fullest access, best for a lab),
+# "rootless" confines changes to /var/jb (all modern non-checkm8 iOS allows),
+# "both" lets palera1n pick. Prefer rootful where the hardware still allows it.
+# Ranges route to the right tool; always verify the exact device and build on
+# the tool's own support list.
+#          name         chip      iOS version         family     access     step
 IOS_TOOLS = (
-    ("palera1n",   8, 11, (15, 0, 0), (18, 9, 9), "checkm8",  "palera1n"),
-    ("checkra1n",  7, 11, (12, 0, 0), (14, 8, 1), "checkm8",  ""),
-    ("unc0ver",    7, 13, (11, 0, 0), (14, 8, 1), "sideload", ""),
-    ("Taurine",    9, 14, (14, 0, 0), (14, 8, 1), "sideload", ""),
-    ("Odyssey",    7, 13, (13, 0, 0), (13, 7, 0), "sideload", ""),
-    ("Chimera",    7, 12, (12, 0, 0), (12, 5, 7), "sideload", ""),
-    ("Electra",    7, 11, (11, 0, 0), (11, 4, 1), "sideload", ""),
-    ("Dopamine",  12, 16, (15, 0, 0), (17, 3, 1), "sideload", ""),   # A12-A16
-    ("Dopamine",  12, 13, (15, 0, 0), (18, 7, 1), "sideload", ""),   # A12/A13 reach further
-    ("Dopamine",  12, 13, (26, 0, 0), (26, 0, 1), "sideload", ""),   # and iOS 26.0-26.0.1
+    ("palera1n",   8, 11, (15, 0, 0), (18, 9, 9), "checkm8",  "both",     "palera1n"),
+    ("checkra1n",  7, 11, (12, 0, 0), (14, 8, 1), "checkm8",  "rootful",  ""),
+    ("unc0ver",    7, 13, (11, 0, 0), (14, 8, 1), "sideload", "rootful",  ""),
+    ("Taurine",    9, 14, (14, 0, 0), (14, 8, 1), "sideload", "rootful",  ""),
+    ("Odyssey",    7, 13, (13, 0, 0), (13, 7, 0), "sideload", "rootful",  ""),
+    ("Chimera",    7, 12, (12, 0, 0), (12, 5, 7), "sideload", "rootful",  ""),
+    ("Electra",    7, 11, (11, 0, 0), (11, 4, 1), "sideload", "rootful",  ""),
+    ("Dopamine",  12, 16, (15, 0, 0), (17, 3, 1), "sideload", "rootless", ""),   # A12-A16
+    ("Dopamine",  12, 13, (15, 0, 0), (18, 7, 1), "sideload", "rootless", ""),   # A12/A13 further
+    ("Dopamine",  12, 13, (26, 0, 0), (26, 0, 1), "sideload", "rootless", ""),   # and iOS 26.0-26.0.1
 )
 
 
@@ -158,20 +162,30 @@ def _plan_android(p: Phone) -> Plan:
         f"현재 빌드와 같은 순정 {p.facts['partition']}.img가 필요합니다."], "magisk")
 
 
-def _ios_notes(kind: str, chip: int, step: str) -> list[str]:
+ACCESS = {"rootful": "rootful(전체 / 접근)", "rootless": "rootless(/var/jb 한정)",
+          "both": "rootful·rootless 선택"}
+
+
+def _ios_notes(kind: str, access: str, chip: int, step: str) -> list[str]:
+    notes = [f"접근 수준: {ACCESS[access]}."]
+    if access == "both":
+        notes.append("모의해킹용으로는 rootful을 권장합니다. palera1n 메뉴에서 rootful을 고르세요.")
+    elif access == "rootless":
+        notes.append("rootless라 / 를 직접 바꾸지는 못합니다. rootful이 필요하면 checkm8 기기를 쓰세요.")
     if kind == "checkm8":
-        notes = ["USB-A 케이블을 권장합니다. DFU 진입은 화면 안내를 따르세요.",
-                 "재부팅하면 풀리므로 다시 실행해야 합니다.",
-                 "Windows에서는 winra1n(checkra1n·palera1n을 묶은 GUI)을 쓰세요."]
+        notes += ["USB-A 케이블을 권장합니다. DFU 진입은 화면 안내를 따르세요.",
+                  "재부팅하면 풀리므로 다시 실행해야 합니다.",
+                  "Windows에서는 winra1n(checkra1n·palera1n을 묶은 GUI)을 쓰세요."]
         if step:                     # palera1n: FLIPFLOP이 직접 실행
             notes.append("언락 비밀번호가 필요합니다.")
             if chip == 11:
-                notes.insert(0, "A11은 암호를 꺼야 합니다. iOS 16 이상은 먼저 초기화하세요.")
+                notes.insert(1, "A11은 암호를 꺼야 합니다. iOS 16 이상은 먼저 초기화하세요.")
         else:                        # checkra1n: 공식 도구 직접 실행
-            notes.insert(0, "공식 checkra1n을 직접 실행하세요. 자동화하지 않습니다.")
-        return notes
-    return ["앱을 사이드로드(AltStore·Sideloadly)해 폰에서 실행하는 방식입니다.",
-            "USB로 자동화할 수 없고, 재부팅하면 앱을 다시 실행해야 합니다."]
+            notes.insert(1, "공식 checkra1n을 직접 실행하세요. 자동화하지 않습니다.")
+    else:
+        notes += ["앱을 사이드로드(AltStore·Sideloadly)해 폰에서 실행하는 방식입니다.",
+                  "USB로 자동화할 수 없고, 재부팅하면 앱을 다시 실행해야 합니다."]
+    return notes
 
 
 def _plan_ios(p: Phone) -> Plan:
@@ -183,10 +197,10 @@ def _plan_ios(p: Phone) -> Plan:
     hits = [t for t in IOS_TOOLS if t[1] <= chip <= t[2] and t[3] <= version <= t[4]]
     if not hits:
         return Plan("-", "알려진 공개 탈옥이 없습니다", [f"A{chip}, iOS {p.version}. 업데이트를 막고 다른 테스트 기기를 쓰세요."])
-    # Prefer the checkm8 hardware tools, and an automatable one over guidance.
-    hits.sort(key=lambda t: (t[5] != "checkm8", not t[6]))
-    name, _cl, _ch, _vl, _vh, kind, step = hits[0]
-    notes = _ios_notes(kind, chip, step)
+    # Prefer the checkm8 hardware tools, then rootful over rootless, then automatable.
+    hits.sort(key=lambda t: (t[5] != "checkm8", t[6] == "rootless", not t[7]))
+    name, _cl, _ch, _vl, _vh, kind, access, step = hits[0]
+    notes = _ios_notes(kind, access, chip, step)
     others = [n for n in dict.fromkeys(t[0] for t in hits) if n != name]
     if others:
         notes.append("다른 도구도 가능: " + ", ".join(others) + ".")
@@ -201,21 +215,26 @@ class Workshop:
     """Runs the next step for one phone. `ask` shows a prompt and returns input."""
 
     def __init__(self, eng: Engagement, serial: str, ask: Callable[[str], str],
-                 ask_secret: Callable[[str], str], say: Callable[[str], None]):
+                 ask_secret: Callable[[str], str], say: Callable[[str], None],
+                 report: Callable[[float], None] = lambda _p: None):
         if not SERIAL.fullmatch(serial):
             raise PhoneError("시리얼 형식이 올바르지 않습니다")
         self.eng, self.serial, self.ask, self.ask_secret, self.say = eng, serial, ask, ask_secret, say
+        self.report = report     # 0..100, for a progress screen; ignored on the CLI
         self.files = eng.root / "phones"
         self.dir = self.files / serial.replace(":", "_")
 
     def prep(self) -> None:
         phone = self._phone()
         todo = plan(phone)
+        self.report(10)
         self.say(f"{phone.model} / {phone.version} / {todo.tool}: {todo.summary}")
         for note in todo.notes:
             self.say(f"  - {note}")
         if todo.step:
+            self.report(20)
             {"unlock": self._unlock, "magisk": self._magisk, "palera1n": self._palera1n}[todo.step](phone)
+            self.report(95)
 
     def restore(self) -> None:
         """Put the stock ramdisk image back. The bootloader stays unlocked."""
@@ -323,7 +342,9 @@ class Workshop:
         if not tool:
             raise PhoneError("공식 palera1n을 설치하세요: sudo install palera1n /usr/local/bin/")
         self._confirm("palera1n 실행", password=True)
+        self.report(45)
         self._record(Path(tool))
+        self.say("palera1n 실행 중. DFU 진입은 화면 안내를 따르세요.")
         code = subprocess.run([tool] if os.geteuid() == 0 else ["sudo", tool]).returncode
         self.eng.audit.write("phone", serial=self.serial, action="palera1n 종료", code=code)
         if code:
