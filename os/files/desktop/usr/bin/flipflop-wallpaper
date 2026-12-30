@@ -1,8 +1,22 @@
 #!/bin/sh
-# Best-effort: set the FLIPFLOP wallpaper on every monitor xfdesktop knows.
+# Set the FLIPFLOP wallpaper. On a fresh profile xfdesktop may not have created
+# its backdrop properties yet, so retry while it comes up, then fall back to
+# creating them for the usual monitor names.
 img=/usr/share/backgrounds/flipflop.png
-sleep 2
-for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep '/last-image$'); do
-    xfconf-query -c xfce4-desktop -p "$p" -s "$img" 2>/dev/null
+
+for t in 2 3 5 8; do
+    sleep "$t"
+    props=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep '/last-image$')
+    if [ -n "$props" ]; then
+        for p in $props; do xfconf-query -c xfce4-desktop -p "$p" -s "$img" 2>/dev/null; done
+        xfdesktop --reload 2>/dev/null
+        exit 0
+    fi
+done
+
+for mon in Virtual-1 default HDMI-1 HDMI-A-1 DP-1 eDP-1 LVDS-1 VGA-1; do
+    base=/backdrop/screen0/monitor$mon/workspace0
+    xfconf-query -c xfce4-desktop -p "$base/last-image" -n -t string -s "$img" 2>/dev/null
+    xfconf-query -c xfce4-desktop -p "$base/image-style" -n -t int -s 5 2>/dev/null
 done
 xfdesktop --reload 2>/dev/null || true
