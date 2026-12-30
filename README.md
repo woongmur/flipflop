@@ -66,6 +66,18 @@ PC·파이는 첫 부팅에 루트 파티션이 디스크 전체로 **자동 확
 ICMP, `nmap`, `tcpdump` 등은 필요한 권한(`CAP_NET_RAW`)만 받아 sudo 없이 동작합니다.
 파이의 커널은 고정되어 있으므로 업데이트하려면 이미지를 다시 빌드하세요.
 
+### 다른 보드 (라즈베리 파이 외)
+
+프리빌드 이미지는 라즈베리 파이 전용입니다. Radxa Zero 3W·Orange Pi Zero 2W처럼 싸고 재고 많은 비(非)-파이 보드나, Raspberry Pi OS가 이미 깔린 파이에서는 **그 보드의 리눅스(Armbian 등)를 먼저 설치**한 뒤 FLIPFLOP만 올립니다. 커널·부트로더·파티션은 건드리지 않습니다.
+
+```sh
+sudo os/install.sh                 # 핸드헬드: tty1 전체 화면 (기본)
+sudo os/install.sh --mode desktop  # 데스크탑에 창으로 (XFCE 등 이미 있을 때)
+sudo os/install.sh --mode web      # 콘솔 안 가져감, flipflop web 만
+```
+
+HDMI/KMS로 `/dev/fb0`를 제공하는 보드면 핸드헬드 화면이 바로 뜹니다. 소형 **SPI 패널**과 물리 **버튼**은 보드마다 다른 device-tree 오버레이가 필요해 보드가 정해진 뒤 따로 설정합니다.
+
 안드로이드에서는 Termux에 두 파일을 옮긴 뒤 실행합니다.
 
 ```sh
