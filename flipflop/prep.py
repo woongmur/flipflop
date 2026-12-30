@@ -40,8 +40,8 @@ class Prep:
         self.shown = 0.0                # eased value actually drawn
         self.lines: list[str] = []
         self.result = ""
-        self._cracks = _make_cracks(label) if os == "ios" else []
-        self._shards = _make_shards(label) if os == "ios" else []
+        self._cracks, self._shards = _glass(label) if os == "ios" else ([], [])
+        self._core = _impact_core(label) if os == "ios" else []
         self._cells = _make_cells() if os == "android" else []
         self._t = 0.0
         self._done_t = 0.0
@@ -192,7 +192,8 @@ class Prep:
         # Glass sheen: static reflection streaks so it reads as a pane before it cracks.
         for sx in (-30, 70, 170):
             c.line(sx, 0, sx + 90, HEIGHT, 1, 2)
-        # Cracks spread outward from the center as the percentage climbs.
+        # Cracks spread outward from the center as the percentage climbs:
+        # radial splits and the concentric rings that cross them into shards.
         for x1, y1, x2, y2, at, bright in self._cracks:
             if frac < at:
                 continue
@@ -200,6 +201,10 @@ class Prep:
             ex, ey = x1 + (x2 - x1) * grow, y1 + (y2 - y1) * grow
             level = 3 if bright or (frac - at) < 0.05 else 2
             c.line(x1, y1, round(ex), round(ey), level, 2 if bright else 1)
+        # The impact point: a bright dense cluster at the center of the break.
+        if frac > 0.02:
+            for x1, y1, x2, y2 in self._core:
+                c.line(x1, y1, x2, y2, 3, 1)
         # Past ~70% the shards outline themselves, glass about to let go.
         loosen = max(0.0, frac - 0.7) / 0.3
         if loosen > 0:
@@ -275,52 +280,65 @@ def _make_cells():
     return cells
 
 
-def _make_cracks(seed: str):
+RINGS = (7, 26, 52, 88, 135, 235)        # radii of the concentric cracks
+RAYS = 16                                # radial cracks from the impact point
+
+
+def _glass(seed: str):
+    """Shared geometry for the break: radial + ring cracks, and the shards between
+    them. Inner rings reveal first (the impact spreads out), and the shards are the
+    wedges those cracks cut, so the fall matches the pattern. Covers the whole
+    screen because the outer ring reaches past every corner."""
     rnd = random.Random(hash(seed) & 0xFFFF)
-    segs: list[tuple] = []
-    maxr = 170
+    maxr = RINGS[-1]
+    ang = [i / RAYS * math.tau + rnd.uniform(-0.06, 0.06) for i in range(RAYS)]
+    node = [[(0, 0)] * len(RINGS) for _ in range(RAYS)]
+    for i in range(RAYS):
+        for k, r in enumerate(RINGS):
+            aj = ang[i] + rnd.uniform(-0.09, 0.09)
+            rr = r + rnd.uniform(-r * 0.14, r * 0.14)
+            node[i][k] = (round(CX + math.cos(aj) * rr), round(CY + math.sin(aj) * rr))
 
-    def grow(x, y, ang, steps, bright):
-        for _ in range(steps):
-            seglen = rnd.uniform(10, 22)
-            nx, ny = x + math.cos(ang) * seglen, y + math.sin(ang) * seglen
-            at = min(0.95, math.hypot(nx - CX, ny - CY) / maxr * 0.9)
-            segs.append((round(x), round(y), round(nx), round(ny), at, bright))
-            x, y, ang = nx, ny, ang + rnd.uniform(-0.45, 0.45)
-            if rnd.random() < 0.22 and steps > 2:
-                grow(x, y, ang + rnd.choice((-1, 1)) * 0.8, 3, False)
+    cracks = []
+    for i in range(RAYS):                # radial splits, center outward
+        prev = (CX, CY)
+        for k in range(len(RINGS)):
+            p = node[i][k]
+            at = min(0.95, RINGS[k] / maxr)
+            cracks.append((*prev, *p, max(0.0, at - 0.12), k <= 2))
+            prev = p
+    for k in range(len(RINGS)):          # the rings that cross them
+        for i in range(RAYS):
+            a, b = node[i][k], node[(i + 1) % RAYS][k]
+            cracks.append((*a, *b, min(0.95, RINGS[k] / maxr), k <= 2))
 
-    for i in range(8):
-        grow(CX, CY, i / 8 * math.tau + rnd.uniform(-0.3, 0.3), 9, i % 2 == 0)
-    return segs
-
-
-def _make_shards(seed: str):
-    """Triangles tiling the whole screen; center ones let go first, then gravity."""
-    rnd = random.Random((hash(seed) ^ 0x5A5A) & 0xFFFF)
-    cols, rows = 8, 6
-    vx = [[0, 0] for _ in range((cols + 1) * (rows + 1))]
-    for j in range(rows + 1):
-        for i in range(cols + 1):
-            jit = 10
-            x = i * WIDTH / cols + (0 if i in (0, cols) else rnd.uniform(-jit, jit))
-            y = j * HEIGHT / rows + (0 if j in (0, rows) else rnd.uniform(-jit, jit))
-            vx[j * (cols + 1) + i] = (round(x), round(y))
-    maxd = math.hypot(CX, CY)
     shards = []
-    for j in range(rows):
-        for i in range(cols):
-            a = vx[j * (cols + 1) + i]
-            b = vx[j * (cols + 1) + i + 1]
-            d = vx[(j + 1) * (cols + 1) + i]
-            e = vx[(j + 1) * (cols + 1) + i + 1]
-            for tri in ((a, b, e), (a, e, d)):
-                cx = sum(p[0] for p in tri) / 3
-                cy = sum(p[1] for p in tri) / 3
-                delay = math.hypot(cx - CX, cy - CY) / maxd + rnd.uniform(0, 0.15)
-                drift = (cx - CX) / WIDTH + rnd.uniform(-0.2, 0.2)
-                shards.append((*tri, round(cx), round(cy), delay, rnd.uniform(0.8, 1.5), drift))
-    return shards
+
+    def shard(p, q, r):
+        cx = (p[0] + q[0] + r[0]) / 3
+        cy = (p[1] + q[1] + r[1]) / 3
+        delay = math.hypot(cx - CX, cy - CY) / maxr * 0.72 + rnd.uniform(0, 0.12)
+        drift = (cx - CX) / 120 + rnd.uniform(-0.15, 0.15)
+        shards.append((p, q, r, round(cx), round(cy), delay, rnd.uniform(0.8, 1.5), drift))
+
+    for i in range(RAYS):                # the fan of chips at the impact point
+        shard((CX, CY), node[i][0], node[(i + 1) % RAYS][0])
+    for k in range(len(RINGS) - 1):      # the wedges between the rings
+        for i in range(RAYS):
+            a, b = node[i][k], node[(i + 1) % RAYS][k]
+            d, e = node[i][k + 1], node[(i + 1) % RAYS][k + 1]
+            shard(a, b, e)
+            shard(a, e, d)
+    return cracks, shards
+
+
+def _impact_core(seed: str):
+    """A dense scribble at the center, the bright heart of the break."""
+    rnd = random.Random((hash(seed) ^ 0x33) & 0xFFFF)
+    return [(CX + round(math.cos(a) * r0), CY + round(math.sin(a) * r0),
+             CX + round(math.cos(a) * r1), CY + round(math.sin(a) * r1))
+            for a, r0, r1 in ((rnd.uniform(0, math.tau), rnd.uniform(0, 4), rnd.uniform(6, 14))
+                              for _ in range(14))]
 
 
 def _fill_tri(c: Canvas, pts, level: int) -> None:
