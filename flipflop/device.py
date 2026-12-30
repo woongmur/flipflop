@@ -18,6 +18,7 @@ from .report import LABEL, save
 from .scope import ScopeError
 
 LAB = Path("/etc/flipflop/lab")  # present on deliberately vulnerable images
+TOOLS = Path("/run/flipflop-tools")  # progress of the first-boot download
 KEYS = ("up", "down", "left", "right", "ok", "back")
 
 
@@ -45,6 +46,8 @@ class Device:
 
     def frame(self) -> Canvas:
         with self._lock:
+            if self._stack[-1] is self._home:
+                self._reload()
             canvas = Canvas()
             self._stack[-1].draw(canvas)
             return canvas
@@ -76,6 +79,8 @@ class Device:
             self._home.status = f"승인 D-{(self.eng.scope.end - dt.date.today()).days}"
         except ScopeError:
             self._home.status = "승인 필요"
+        if TOOLS.exists():
+            self._home.status = TOOLS.read_text(encoding="utf-8").strip()
         if LAB.exists():
             self._home.status = "LAB 실습 대상"
 

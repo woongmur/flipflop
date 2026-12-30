@@ -1,0 +1,79 @@
+#!/bin/bash
+# Install the tool lists chosen for this device. Runs at first boot, or inside
+# the image during a --bundle build (--setup: packages are already there).
+# Safe to run again: finished groups are skipped, so a lost network just resumes.
+set -uo pipefail
+export DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin
+lists=/usr/share/flipflop/tools
+state=/var/lib/flipflop/tools
+status=/run/flipflop-tools
+mkdir -p "$state" /run
+
+say() { echo "$*"; echo "$*" > "$status"; }
+fail() { say "툴 설치 대기: $*"; exit 1; }
+
+install_packages() {
+    local groups=("$lists"/*.txt) n=0 list group pkg
+    local pending=()
+    for list in "${groups[@]}"; do
+        [ -e "$list" ] && [ ! -e "$state/$(basename "$list" .txt)" ] && pending+=("$list")
+    done
+    [ ${#pending[@]} -gt 0 ] || return 0
+    say "툴 목록 받는 중"
+    apt-get update --error-on=any || fail "인터넷"
+    # Services must not start while their packages are being installed.
+    if [ ! -e /usr/sbin/policy-rc.d ]; then
+        printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+        chmod 755 /usr/sbin/policy-rc.d
+        trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+    fi
+    dpkg --configure -a
+    for list in "${pending[@]}"; do
+        n=$((n + 1)) group=$(basename "$list" .txt)
+        say "툴 설치 $n/${#pending[@]}"
+        # shellcheck disable=SC2046
+        apt-get install -y $(grep -v '^#' "$list") || fail "$group"
+        touch "$state/$group"
+    done
+    apt-get clean
+}
+
+install_python() {
+    [ -s "$lists/pip" ] && [ ! -e "$state/pip" ] || return 0
+    say "플리퍼 도구 설치"
+    python3 -m venv /opt/flipper-tools || fail "python"
+    if [ -d /tmp/wheels ]; then
+        /opt/flipper-tools/bin/pip install -q --no-index /tmp/wheels/*.whl || fail "pip"
+    else
+        /opt/flipper-tools/bin/pip install -q --only-binary :all: -r "$lists/pip" || fail "pip"
+    fi
+    [ ! -e /opt/flipper-tools/bin/ufbt ] || ln -sf /opt/flipper-tools/bin/ufbt /usr/local/bin/ufbt
+    touch "$state/pip"
+}
+
+set_up() {
+    [ -d /etc/systemd/system ] && command -v setcap >/dev/null || return 0
+    # ICMP and raw sockets for the operator without root.
+    local tool path unit
+    for tool in nmap tcpdump masscan arp-scan netdiscover hping3 dumpcap bettercap; do
+        path=$(command -v $tool) || continue
+        path=$(readlink -f "$path")
+        chgrp flip "$path" && chmod 750 "$path" && setcap cap_net_raw,cap_net_admin+eip "$path"
+    done
+    # Tools must not start by themselves; bettercap would even run as root.
+    for unit in bettercap.service hostapd.service openvpn.service lynis.timer chkrootkit.timer motd-news.timer; do
+        systemctl disable "$unit" 2>/dev/null
+    done
+    return 0
+}
+
+if [ "${1:-}" = --setup ]; then
+    for list in "$lists"/*.txt; do [ ! -e "$list" ] || touch "$state/$(basename "$list" .txt)"; done
+else
+    install_packages
+fi
+install_python
+set_up || fail "권한 설정"
+touch "$state/done"
+rm -f "$status"
+echo "툴 설치 완료"

@@ -30,8 +30,13 @@ sudo apt-get install -y mmdebstrap ubuntu-keyring mtools dosfstools fdisk grub-e
 sudo os/build.sh pc           # out/flipflop-pc-amd64.img
 sudo os/build.sh pi           # out/flipflop-pi-arm64.img
 sudo os/build.sh mobile       # out/flipflop-mobile-arm64.tar.xz
+sudo os/build.sh pc --bundle  # 툴을 모두 넣은 이미지 (폐쇄망용, pi도 가능)
 sudo os/build.sh pc --lab     # 일부러 취약하게 만든 실습 대상
 ```
+
+툴은 **첫 부팅 때 자동으로 내려받습니다**. 유선은 바로 시작하고, Wi-Fi는 `q` → `sudo nmtui`로 연결하면 이어집니다.
+진행 상황은 홈 화면 오른쪽 위에 나오며, 끊겨도 받은 묶음은 건너뛰고 다시 시작합니다. 디스크는 16GB 이상을 권장합니다.
+고객사에 가기 전에 한 번 부팅해 설치를 끝내 두세요. 자세한 기록은 `journalctl -u flipflop-tools`에 있습니다.
 
 `pc`와 `pi`는 빌드할 때 언락/sudo 비밀번호를 묻습니다. 비우면 두 기능이 모두 잠깁니다.
 이미지는 USB나 SD 카드에 씁니다. **대상 디스크의 내용이 모두 지워집니다.**

@@ -1,22 +1,44 @@
 #!/bin/bash
 # Build a FLIPFLOP OS image. Run as root on Ubuntu 24.04+:
-#   os/build.sh pc|pi|mobile          work image
+#   os/build.sh pc|pi|mobile          work image; downloads its tools on first boot
+#   os/build.sh pc|pi --bundle        the same with every tool inside, for offline sites
 #   os/build.sh pc|pi --lab           deliberately vulnerable training target
-# TOOLS=none leaves the tool packages (os/tools/*.txt) out, for a quick test build.
 # FLIPFLOP_PASSWORD sets the unlock/sudo password; without it you are asked.
 set -euo pipefail
 
+# An interrupted build leaves the host's /dev, /proc and /sys mounted inside the
+# work folder. Detach them first, and never delete through a mount.
+clean_up() {
+    local dir=$1 mounts
+    mounts=$(awk -v d="$dir/" 'index($5, d) == 1 {print $5}' /proc/self/mountinfo | sort -r)
+    while read -r mount; do
+        [ -n "$mount" ] || continue
+        mount --make-private "$mount" 2>/dev/null || true
+        umount -l "$mount" 2>/dev/null || true
+    done <<< "$mounts"
+    if grep -qF " $dir/" /proc/self/mountinfo; then
+        echo "마운트가 남아 있어 지우지 않았습니다: $dir" >&2
+    else
+        rm -rf --one-file-system "$dir"
+    fi
+}
+
 main() {  # parsed whole before it runs, so editing this file mid-build is safe
 
-target=${1:-} lab=
-[ "${2:-}" != --lab ] || lab=-lab
+target=${1:-} lab='' bundle=''
+case ${2:-} in
+    '') ;;
+    --lab) lab=-lab ;;
+    --bundle) bundle=-bundle ;;
+    *) echo "모르는 옵션: $2" >&2; exit 2 ;;
+esac
 case $target in
     pc)     arch=amd64 kernel=linux-image-generic tools="base packet radio radio-pc hardware heavy" pip="pyflipper==0.22 ufbt==0.2.6" ;;
     pi)     arch=arm64 kernel=linux-image-raspi,linux-firmware-raspi,linux-firmware tools="base packet radio hardware gpio" pip="pyflipper==0.22" ;;
     mobile) arch=arm64 kernel= tools=base pip= ;;
-    *)      echo "usage: $0 pc|pi [--lab] | mobile" >&2; exit 2 ;;
+    *)      echo "usage: $0 pc|pi [--bundle|--lab] | mobile" >&2; exit 2 ;;
 esac
-[ "$target$lab" != mobile-lab ] || { echo "mobile에는 --lab이 없습니다" >&2; exit 2; }
+[ $target != mobile ] || [ -z "$lab$bundle" ] || { echo "mobile에는 추가 옵션이 없습니다" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "root로 실행하세요" >&2; exit 1; }
 
 password=
@@ -40,10 +62,10 @@ if [ $arch = amd64 ]; then mirror=http://archive.ubuntu.com/ubuntu; else mirror=
 mirror=${MIRROR:-$mirror}
 mkdir -p "$out"
 work=$(mktemp -d "$out/.build-$target.XXXXXX")
-trap "rm -rf '$work'" EXIT
+trap "clean_up '$work'" EXIT
 root=$work/root
 
-[ -z "$pip" ] || python3 -m pip --version >/dev/null || { echo "호스트에 python3-pip이 필요합니다" >&2; exit 1; }
+[ -z "$bundle" ] || python3 -m pip --version >/dev/null || { echo "호스트에 python3-pip이 필요합니다" >&2; exit 1; }
 pkgs=python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client
 if [ $target != mobile ]; then
     pkgs+=,$kernel,initramfs-tools,zstd,systemd-sysv,dbus,libpam-systemd,systemd-timesyncd,udev,kmod
@@ -51,8 +73,8 @@ if [ $target != mobile ]; then
     pkgs+=,adb,fastboot,android-sdk-platform-tools-common,libimobiledevice-utils
     pkgs+=,iputils-ping,libcap2-bin
 fi
-[ "${TOOLS:-}" != none ] || tools= pip=
-for list in $tools; do
+[ -z "$lab" ] || tools= pip=      # a target does not need an attacker's tools
+for list in ${bundle:+$tools}; do
     pkgs+=,$(grep -v '^#' "$here/tools/$list.txt" | xargs | tr ' ' ,)
 done
 
@@ -79,8 +101,11 @@ find "$root/opt/flipflop" -name __pycache__ -prune -exec rm -rf {} +
 cp -r --no-preserve=ownership "$here/files/common/." "$root/"
 install -d "$root/usr/share/flipflop/tools"
 for list in $tools; do cp "$here/tools/$list.txt" "$root/usr/share/flipflop/tools/"; done
+[ -z "$pip" ] || printf '%s\n' $pip > "$root/usr/share/flipflop/tools/pip"
 
 if [ $target = mobile ]; then
+    # Android apps cannot change user, which apt's download sandbox needs.
+    echo 'APT::Sandbox::User "root";' > "$root/etc/apt/apt.conf.d/91flipflop-android"
     # Android has no resolv.conf to share. Edit this for internal DNS.
     rm -f "$root/etc/resolv.conf"
     echo 'nameserver 1.1.1.1' > "$root/etc/resolv.conf"
@@ -92,21 +117,11 @@ fi
 
 cp -r --no-preserve=ownership "$here/files/device/." "$root/"
 chroot "$root" usermod -aG plugdev,dialout flip
-if [ -n "$pip" ]; then
+if [ -n "$bundle" ]; then
     python3 -m pip download -q --only-binary :all: --python-version 3.12 -d "$root/tmp/wheels" $pip
-    chroot "$root" python3 -m venv /opt/flipper-tools
-    chroot "$root" sh -c '/opt/flipper-tools/bin/pip install -q --no-index /tmp/wheels/*.whl'
+    chroot "$root" /usr/lib/flipflop/install-tools --setup
     rm -rf "$root/tmp/wheels"
-    [ ! -e "$root/opt/flipper-tools/bin/ufbt" ] || ln -s /opt/flipper-tools/bin/ufbt "$root/usr/local/bin/ufbt"
 fi
-# ICMP and raw sockets for the operator without root.
-for tool in nmap tcpdump masscan arp-scan netdiscover hping3 dumpcap bettercap; do
-    path=$(chroot "$root" sh -c "readlink -f \"\$(command -v $tool)\"") || continue
-    [ -n "$path" ] || continue
-    chroot "$root" chgrp flip "$path"
-    chroot "$root" chmod 750 "$path"
-    chroot "$root" setcap cap_net_raw,cap_net_admin+eip "$path"
-done
 if [ -n "$password" ]; then
     printf 'root:%s\n' "$password" | chroot "$root" chpasswd
     printf '%s\n' "$password" | chroot "$root" /usr/bin/flipflop passwd
@@ -126,11 +141,7 @@ if [ -n "$lab" ]; then
 fi
 chmod 440 "$root"/etc/sudoers.d/*
 chroot "$root" visudo -cq
-# Tools must not start by themselves; bettercap would even run as root.
-for unit in bettercap.service hostapd.service openvpn.service lynis.timer chkrootkit.timer motd-news.timer; do
-    systemctl --root="$root" disable "$unit" 2>/dev/null || true
-done
-systemctl --root="$root" enable flipflop-console flipflop-shell flipflop-grow NetworkManager systemd-timesyncd
+systemctl --root="$root" enable flipflop-console flipflop-shell flipflop-grow flipflop-tools NetworkManager systemd-timesyncd
 systemctl --root="$root" mask getty@tty1.service kmsconvt@tty1.service autovt@tty2.service
 
 uuid=$(cat /proc/sys/kernel/random/uuid)
@@ -189,8 +200,8 @@ start=$((boot_mb + 1))MiB, size=${root_mb}MiB, type=L
 PART
 dd if="$work/boot.img" of="$img" bs=1M seek=1 conv=notrunc,sparse status=none
 dd if="$work/root.img" of="$img" bs=1M seek=$((boot_mb + 1)) conv=notrunc,sparse status=none
-mv "$img" "$out/flipflop$lab-$target-$arch.img"
-ls -lsh "$out/flipflop$lab-$target-$arch.img"
+mv "$img" "$out/flipflop$lab$bundle-$target-$arch.img"
+ls -lsh "$out/flipflop$lab$bundle-$target-$arch.img"
 }
 
 main "$@"

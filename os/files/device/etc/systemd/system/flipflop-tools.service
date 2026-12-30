@@ -1,0 +1,18 @@
+[Unit]
+Description=Download the FLIPFLOP tool set on first boot
+ConditionPathExists=!/var/lib/flipflop/tools/done
+Wants=network-online.target
+After=network-online.target flipflop-grow.service time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/flipflop/install-tools
+Nice=10
+IOSchedulingClass=idle
+# No network yet, or it dropped: resume later.
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

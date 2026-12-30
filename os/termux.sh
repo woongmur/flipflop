@@ -25,6 +25,10 @@ inside() {
         /usr/bin/env -i HOME=/data TERM="${TERM:-xterm}" LANG=C.UTF-8 NMAP_UNPRIVILEGED=1 PATH=/usr/bin:/usr/sbin "$@"
 }
 [ -e "$data/engagement.toml" ] || inside flipflop -e /data init
+if [ ! -e "$base/var/lib/flipflop/tools/done" ]; then
+    echo "툴을 내려받습니다. 한 번만 하며, 실패하면 다음 실행 때 이어서 합니다."
+    inside /usr/lib/flipflop/install-tools || echo "툴 설치를 끝내지 못했습니다. 기본 화면은 쓸 수 있습니다."
+fi
 [ "${1:-}" != shell ] || { inside /bin/bash -l; exit; }
 echo "범위 설정 파일: $data/engagement.toml"
 inside flipflop -e /data web
