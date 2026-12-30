@@ -39,12 +39,19 @@ sudo os/build.sh pc --lab     # 일부러 취약하게 만든 실습 대상
 고객사에 가기 전에 한 번 부팅해 설치를 끝내 두세요. 자세한 기록은 `journalctl -u flipflop-tools`에 있습니다.
 
 `pc`와 `pi`는 빌드할 때 언락/sudo 비밀번호를 묻습니다. 비우면 두 기능이 모두 잠깁니다.
-이미지는 USB나 SD 카드에 씁니다. **대상 디스크의 내용이 모두 지워집니다.**
+빌드가 끝나면 그 기기의 설치 명령을 바로 출력합니다. 기기별 설치는 다음과 같습니다.
 
+**PC (USB 부팅)** — `lsblk`로 USB 장치 이름을 확인하고(틀리면 그 디스크가 지워집니다):
 ```sh
-lsblk                                                             # 장치 이름 확인
 sudo dd if=out/flipflop-pc-amd64.img of=/dev/sdX bs=4M status=progress conv=fsync
 ```
+그 USB로 PC를 **UEFI**로 부팅합니다. 서명되지 않은 GRUB이라 펌웨어에서 **Secure Boot를 끄세요**.
+
+**라즈베리 파이 (SD 카드)** — 같은 `dd`로 microSD에 쓰거나, Raspberry Pi Imager에서 `Use custom`으로 이 `.img`를 고릅니다. SD를 파이(3·4·5·Zero 2 W)에 넣고 켜면 됩니다.
+
+**모바일 (안드로이드)** — 루팅이 필요 없습니다. 아래 *안드로이드* 항목을 보세요.
+
+PC·파이는 첫 부팅에 루트 파티션이 디스크 전체로 **자동 확장**되고, 유선 인터넷이면 툴을 바로 내려받습니다. **대상 디스크의 내용은 모두 지워집니다.**
 
 | | 라즈베리 파이 | PC | 모바일 |
 |---|---|---|---|
@@ -71,7 +78,13 @@ USB로 꽂고 메뉴의 **플리퍼에서 가져오기** 또는 `flipflop pull`�
 
 ## 진단폰 만들기
 
-회사 소유 폰만 사용하세요. `engagement.toml`의 `devices`에 시리얼(UDID)을 등록한 뒤 셸에서 실행합니다.
+회사 소유 폰만 사용하세요. `engagement.toml`의 `devices`에 시리얼(UDID)을 등록합니다.
+
+폰을 USB로 꽂고 메뉴의 **진단폰**을 열면, 자동화 가능한 기기는 연출 화면이 뜹니다.
+가운데에 도구 이름과 비밀번호 칸, 그리고 **Root!**(안드로이드)·**JailBreak!**(iOS) 버튼이 있습니다.
+비밀번호를 넣고 버튼을 누르면 — 안드로이드는 민트색이 왼쪽부터 차오르고, iOS는 붉은 금이 퍼지다 유리가 깨지며 — 실제 도구가 돌아갑니다. iOS(palera1n)는 셸로 전환해 도구를 띄우므로 거기서 rootful을 고르고 DFU에 진입하면 됩니다.
+
+셸에서 직접 하려면:
 
 ```sh
 flipflop phone list
@@ -83,9 +96,13 @@ flipflop phone restore <시리얼>    # 안드로이드: 순정 부트 이미지
 |---|---|
 | 안드로이드 (fastboot 지원) | 언락, Magisk 설치. 언락하면 **데이터가 모두 지워짐** |
 | 삼성 | 안내만 (Odin 필요, Knox 영구 변경) |
-| iOS 15+ A8~A11 | palera1n 실행 |
-| iOS 15~17.3.1 A12~A16, A12/A13은 18.7.1과 26.0.1까지 | Dopamine 3 안내 |
+| iOS A7~A11 (checkm8) | palera1n(rootful 가능)·checkra1n으로 실행. Windows는 winra1n |
+| iOS 구버전 (11~14) | unc0ver·Taurine·Odyssey·Chimera 등 사이드로드 안내 |
+| iOS 15+ A12 이상 | Dopamine 등 사이드로드(rootless) 안내 |
 | 그 외 | 공개된 방법이 없으면 없다고 표시 |
+
+checkm8(A7~A11)은 하드웨어 익스플로잇이라 iOS 버전과 무관하게 가장 안정적이고 **rootful**(전체 `/` 접근)이 됩니다.
+A12 이상 최신 iOS는 **rootless**(`/var/jb` 한정)만 가능합니다. 각 도구의 공식 지원 목록에서 정확한 기기·빌드를 확인하세요.
 
 도구는 공식 배포처에서 직접 받아 둡니다: [Magisk](https://github.com/topjohnwu/Magisk/releases) APK는 `phones/Magisk.apk`,
 같은 빌드의 순정 이미지는 `phones/<시리얼>/boot.img` 또는 `init_boot.img`,

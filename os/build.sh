@@ -112,6 +112,14 @@ if [ $target = mobile ]; then
     XZ_OPT=-T0 tar -C "$root" --numeric-owner --exclude='./dev/*' -cJf "$work/rootfs.tar.xz" .
     mv "$work/rootfs.tar.xz" "$out/flipflop-mobile-arm64.tar.xz"
     ls -lh "$out/flipflop-mobile-arm64.tar.xz"
+    cat <<'HINT'
+
+설치(안드로이드, 루팅 불필요):
+  1) 폰에 Termux를 설치하세요(F-Droid 권장).
+  2) os/termux.sh 와 이 .tar.xz 를 폰으로 옮기세요.
+  3) Termux에서:  bash termux.sh flipflop-mobile-arm64.tar.xz   # 최초 1회 설치
+                  bash termux.sh                                # 실행
+HINT
     exit
 fi
 
@@ -201,7 +209,17 @@ PART
 dd if="$work/boot.img" of="$img" bs=1M seek=1 conv=notrunc,sparse status=none
 dd if="$work/root.img" of="$img" bs=1M seek=$((boot_mb + 1)) conv=notrunc,sparse status=none
 mv "$img" "$out/flipflop$lab$bundle-$target-$arch.img"
-ls -lsh "$out/flipflop$lab$bundle-$target-$arch.img"
+out_img="$out/flipflop$lab$bundle-$target-$arch.img"
+ls -lsh "$out_img"
+echo
+echo "설치(아래 /dev/sdX 는 반드시 lsblk 로 대상 장치를 확인하고 바꾸세요. 틀리면 디스크가 지워집니다):"
+echo "  sudo dd if=$out_img of=/dev/sdX bs=4M status=progress conv=fsync"
+if [ $target = pc ]; then
+    echo "그 USB로 PC를 UEFI 부팅하세요. 서명되지 않은 GRUB이라 '보안 부팅(Secure Boot)'은 꺼야 합니다."
+else
+    echo "또는 Raspberry Pi Imager에서 'Use custom'으로 이 .img 를 고르세요. SD를 Pi에 넣고 부팅하면 됩니다."
+fi
+echo "첫 부팅에 루트 파티션이 디스크 전체로 자동 확장되고, 유선 인터넷이면 툴을 바로 내려받습니다."
 }
 
 main "$@"; exit
