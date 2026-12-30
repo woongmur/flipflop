@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import ipaddress
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+try:                      # Python 3.11+ ships a TOML reader in the stdlib.
+    import tomllib
+except ModuleNotFoundError:   # 3.9/3.10 (e.g. ArkOS on RK3326 handhelds): the
+    import tomli as tomllib   # drop-in backport, installed by os/install.sh.
 
 TEMPLATE = '''# 승인된 계약 범위만 적으세요. 여기에 없는 대상은 코어가 차단합니다.
 name = "새 프로젝트"

@@ -8,7 +8,7 @@ Flipper Zero와 One에서 영감을 받은 휴대용 모의해킹 OS입니다. �
 
 Flipper Devices와 관련이 없으며, 코드와 아이콘은 새로 만들었습니다.
 
-## 바로 실행 (Python 3.11+, 추가 패키지 없음)
+## 바로 실행 (Python 3.11+ 추가 패키지 없음 · 3.9/3.10은 `tomli`만 필요)
 
 ```sh
 python3 -m flipflop -e engagements/demo init
@@ -68,7 +68,7 @@ ICMP, `nmap`, `tcpdump` 등은 필요한 권한(`CAP_NET_RAW`)만 받아 sudo �
 
 ### 다른 보드 (라즈베리 파이 외)
 
-프리빌드 이미지는 라즈베리 파이 전용입니다. Radxa Zero 3W·Orange Pi Zero 2W처럼 싸고 재고 많은 비(非)-파이 보드나, Raspberry Pi OS가 이미 깔린 파이에서는 **그 보드의 리눅스(Armbian 등)를 먼저 설치**한 뒤 FLIPFLOP만 올립니다. 커널·부트로더·파티션은 건드리지 않습니다.
+프리빌드 이미지는 라즈베리 파이 전용입니다. Radxa Zero 3W·Orange Pi Zero 2W처럼 싸고 재고 많은 비(非)-파이 보드, **통짜 리눅스 핸드헬드**(R36S 계열 RK3326 등 ArkOS/AmberELEC 기기), 또는 Raspberry Pi OS가 이미 깔린 파이에서는 **그 보드의 리눅스(Armbian·ArkOS 등)를 먼저 설치**한 뒤 FLIPFLOP만 올립니다. 커널·부트로더·파티션은 건드리지 않습니다. ArkOS는 파이썬 3.9라 `install.sh`가 `tomli`를 함께 깔아 줍니다.
 
 ```sh
 sudo os/install.sh                 # 핸드헬드: tty1 전체 화면 (기본)

@@ -32,10 +32,19 @@ case $mode in handheld|desktop|web) ;; *) echo "모드는 handheld|desktop|web" 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 
-python3 - <<'PY' 2>/dev/null || { echo "python3 (3.11 이상)이 필요합니다. 먼저 설치하세요." >&2; exit 1; }
+# FLIPFLOP wants 3.11+ (stdlib TOML). On 3.9/3.10 — e.g. ArkOS/AmberELEC on
+# RK3326 handhelds — it still runs once the `tomli` backport is present, which
+# we install below. Reject only older than 3.9.
+pyver=$(python3 - <<'PY' 2>/dev/null
 import sys
-raise SystemExit(0 if sys.version_info[:2] >= (3, 11) else 1)
+print("%d.%d" % sys.version_info[:2]) if sys.version_info[:2] >= (3, 9) else sys.exit(1)
 PY
+) || { echo "python3 (3.9 이상)이 필요합니다. 먼저 설치하세요." >&2; exit 1; }
+need_tomli=$(python3 - <<'PY'
+import sys
+print("1" if sys.version_info[:2] < (3, 11) else "")
+PY
+)
 
 # --- packages -------------------------------------------------------------
 # The distro already carries kernel/init/bootloader, so we add only FLIPFLOP's
@@ -49,12 +58,22 @@ if command -v apt-get >/dev/null; then
     extra=(network-manager wpasupplicant adb fastboot libimobiledevice-utils usbmuxd)
     [ "$mode" = handheld ] && extra+=(kmscon libgl1-mesa-dri)
     [ "$mode" = desktop ]  && extra+=(python3-tk)
+    [ -n "$need_tomli" ]   && extra+=(python3-tomli)   # TOML reader on py3.9/3.10
     for p in "${extra[@]}"; do
         apt-get install -y --no-install-recommends "$p" \
             || echo "선택 패키지 없음/실패(건너뜀): $p" >&2
     done
 else
     echo "apt-get이 없는 배포판입니다. python3·sudo·libcap2-bin·kmscon을 직접 설치했는지 확인하세요." >&2
+fi
+
+# On 3.9/3.10, scope parsing needs tomli. Make sure it is importable; if the
+# distro package was missing, fall back to pip so install does not half-finish.
+if [ -n "$need_tomli" ] && ! python3 -c 'import tomli' 2>/dev/null \
+                        && ! python3 -c 'import tomllib' 2>/dev/null; then
+    python3 -m pip install --break-system-packages tomli 2>/dev/null \
+        || python3 -m pip install tomli 2>/dev/null \
+        || echo "tomli 설치 실패 — 'pip install tomli'를 수동으로 하세요(파이썬 ${pyver})." >&2
 fi
 
 # --- application + support files -----------------------------------------

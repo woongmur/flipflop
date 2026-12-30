@@ -6,8 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "flipflop"
 version = "0.1.0"
 description = "Scope-enforced portable pentest console (ZERO: radio/card/USB, ONE: network)"
-requires-python = ">=3.11"
-dependencies = []
+requires-python = ">=3.9"
+# Stdlib-only on 3.11+. On 3.9/3.10 (e.g. ArkOS on RK3326 handhelds) the only
+# gap is tomllib, backfilled by the tomli backport; os/install.sh installs it.
+dependencies = ["tomli>=1.1.0; python_version < '3.11'"]
 
 [project.scripts]
 flipflop = "flipflop.cli:main"
