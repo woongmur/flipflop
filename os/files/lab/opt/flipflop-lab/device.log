@@ -1,0 +1,3 @@
+boot: console started
+portal: listening on 8080 as labweb
+maintenance: operators may read this log with sudo less

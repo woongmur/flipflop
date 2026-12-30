@@ -84,7 +84,8 @@ if [ $target = mobile ]; then
     # Android has no resolv.conf to share. Edit this for internal DNS.
     rm -f "$root/etc/resolv.conf"
     echo 'nameserver 1.1.1.1' > "$root/etc/resolv.conf"
-    XZ_OPT=-T0 tar -C "$root" --numeric-owner --exclude='./dev/*' -cJf "$out/flipflop-mobile-arm64.tar.xz" .
+    XZ_OPT=-T0 tar -C "$root" --numeric-owner --exclude='./dev/*' -cJf "$work/rootfs.tar.xz" .
+    mv "$work/rootfs.tar.xz" "$out/flipflop-mobile-arm64.tar.xz"
     ls -lh "$out/flipflop-mobile-arm64.tar.xz"
     exit
 fi
@@ -125,6 +126,10 @@ if [ -n "$lab" ]; then
 fi
 chmod 440 "$root"/etc/sudoers.d/*
 chroot "$root" visudo -cq
+# Tools must not start by themselves; bettercap would even run as root.
+for unit in bettercap.service hostapd.service openvpn.service lynis.timer chkrootkit.timer motd-news.timer; do
+    systemctl --root="$root" disable "$unit" 2>/dev/null || true
+done
 systemctl --root="$root" enable flipflop-console flipflop-shell flipflop-grow NetworkManager systemd-timesyncd
 systemctl --root="$root" mask getty@tty1.service kmsconvt@tty1.service autovt@tty2.service
 

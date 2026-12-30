@@ -1,2 +1,2 @@
 # DELIBERATELY VULNERABLE: training image only.
-flip ALL=(root) NOPASSWD: /usr/bin/less /var/log/dpkg.log
+flip ALL=(root) NOPASSWD: /usr/bin/less /opt/flipflop-lab/device.log

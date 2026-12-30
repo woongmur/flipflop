@@ -7,6 +7,7 @@ import os
 import select
 import struct
 import termios
+import time
 import tty
 from pathlib import Path
 
@@ -73,13 +74,13 @@ def run(device: Device) -> None:
     shown = None
     try:
         tty.setraw(0)
-        fcntl.ioctl(0, KDSETMODE, KD_GRAPHICS)
         while True:
             if _active_vt() != mine:
                 shown = None
             else:
                 pixels = bytes(device.frame().pixels)
                 if shown is None:
+                    fcntl.ioctl(0, KDSETMODE, KD_GRAPHICS)
                     screen.activate()
                 if pixels != shown:
                     screen.show(pixels)
@@ -88,7 +89,15 @@ def run(device: Device) -> None:
                 continue
             data = os.read(0, 64)
             if data in (b"q", b"\x1b[[B"):
+                # The kernel ignores switches away from a console in graphics mode.
+                fcntl.ioctl(0, KDSETMODE, KD_TEXT)
                 fcntl.ioctl(0, VT_ACTIVATE, SHELL_VT)
+                for _ in range(20):  # the switch happens in the background
+                    if _active_vt() != mine:
+                        break
+                    time.sleep(0.05)
+                shown = None
+                continue
             while data:
                 seq = data[:3] if data[:2] == b"\x1b[" else data[:1]
                 data = data[len(seq):]

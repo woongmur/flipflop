@@ -17,8 +17,8 @@ LEVELS = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
 def title_bar(c: Canvas, title: str, right: str = "") -> None:
     c.box(0, 0, WIDTH, BAR)
-    c.text(6, 1, BOLD.fit(title, 170), BOLD, PAPER)
-    c.text(WIDTH - 6 - SMALL.width(right), 3, right, SMALL, PAPER)
+    c.text(6, 0, BOLD.fit(title, 170), BOLD, PAPER)
+    c.text(WIDTH - 6 - SMALL.width(right), 2, right, SMALL, PAPER)
 
 
 def softkey(c: Canvas, glyph: str, label: str, side: str) -> None:
