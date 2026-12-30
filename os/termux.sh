@@ -31,4 +31,5 @@ if [ ! -e "$base/var/lib/flipflop/tools/done" ]; then
 fi
 [ "${1:-}" != shell ] || { inside /bin/bash -l; exit; }
 echo "범위 설정 파일: $data/engagement.toml"
-inside flipflop -e /data web
+echo "브라우저에서 주소를 열고, 메뉴의 '홈 화면에 추가'를 누르면 앱 아이콘으로 실행됩니다."
+inside flipflop -e /data web --app

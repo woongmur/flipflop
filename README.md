@@ -64,12 +64,17 @@ PC·파이는 첫 부팅에 루트 파티션이 디스크 전체로 **자동 확
 ICMP, `nmap`, `tcpdump` 등은 필요한 권한(`CAP_NET_RAW`)만 받아 sudo 없이 동작합니다.
 파이의 커널은 고정되어 있으므로 업데이트하려면 이미지를 다시 빌드하세요.
 
-안드로이드에서는 Termux에 두 파일을 옮긴 뒤 실행합니다.
+안드로이드에서는 **루팅 없이** 동작합니다(Kali NetHunter의 Rootless 방식과 같음). 내 폰을 루팅할 필요가 없습니다.
+[Termux](https://f-droid.org/packages/com.termux/)(F-Droid 권장)에 두 파일을 옮긴 뒤 실행합니다.
 
 ```sh
 bash termux.sh flipflop-mobile-arm64.tar.xz   # 설치 후 실행
 bash termux.sh shell                          # 툴 셸
 ```
+
+실행하면 주소가 뜹니다. 브라우저에서 한 번 연 뒤 **'홈 화면에 추가'**를 누르면 **앱 아이콘**이 생겨,
+다음부터는 전체 화면 앱처럼 실행됩니다(PWA). PC·파이와 똑같은 FLIPFLOP 화면이 내 폰 안에 들어오는 셈입니다.
+완전한 WebView APK나 커스텀 ROM은 아니며(그건 기기별 서명·커널이 필요), 루팅 없이 쓰는 휴대용 콘솔입니다.
 
 ## Flipper Zero 연결
 

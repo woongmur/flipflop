@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#d9dbd6">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="FLIPFLOP">
 <title>FLIPFLOP</title>
 <style>
 :root{--lit:__LIT__;--shell:#d9dbd6;--dark:#191b1c}
@@ -52,7 +58,12 @@ main{flex-direction:row;align-items:center}
 </main>
 <div id="text" class="sr" aria-live="polite"></div>
 <script>
-const token = location.hash.slice(1), $ = id => document.getElementById(id);
+// Token rides in the URL fragment. When FLIPFLOP is installed to the home
+// screen it opens with no fragment, so keep the last one for the app to reuse.
+let token = location.hash.slice(1);
+if (token) { try { localStorage.setItem("ff-token", token); } catch (e) {} }
+else { try { token = localStorage.getItem("ff-token") || ""; } catch (e) {} }
+const $ = id => document.getElementById(id);
 const ctx = $("lcd").getContext("2d"), image = ctx.createImageData(256, 144), out = new Uint32Array(image.data.buffer);
 const toLut = p => p.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
 let colors = toLut(__PALETTE__), paletteKey = "";
@@ -93,6 +104,7 @@ addEventListener("keydown", e => {
   if (key) { e.preventDefault(); press(key); }
 });
 call("/api/screen", "GET");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 </body>
 </html>
