@@ -39,6 +39,9 @@ case $target in
     *)      echo "usage: $0 pc|pi [--bundle|--lab] | mobile" >&2; exit 2 ;;
 esac
 [ $target != mobile ] || [ -z "$lab$bundle" ] || { echo "mobile에는 추가 옵션이 없습니다" >&2; exit 2; }
+# The PC image boots a desktop (like Kali) with FLIPFLOP in a window; the
+# handheld targets (pi, mobile) and the vulnerable lab box stay full-screen.
+desktop=''; [ $target = pc ] && [ -z "$lab" ] && desktop=1
 [ "$(id -u)" = 0 ] || { echo "root로 실행하세요" >&2; exit 1; }
 
 password=
@@ -73,6 +76,8 @@ if [ $target != mobile ]; then
     pkgs+=,adb,fastboot,android-sdk-platform-tools-common,libimobiledevice-utils
     pkgs+=,iputils-ping,libcap2-bin
 fi
+# Desktop environment for the PC image: a windowed Kali-style session.
+[ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1
 [ -z "$lab" ] || tools= pip=      # a target does not need an attacker's tools
 for list in ${bundle:+$tools}; do
     pkgs+=,$(grep -v '^#' "$here/tools/$list.txt" | xargs | tr ' ' ,)
@@ -125,6 +130,12 @@ fi
 
 cp -r --no-preserve=ownership "$here/files/device/." "$root/"
 chroot "$root" usermod -aG plugdev,dialout,systemd-journal flip
+if [ -n "$desktop" ]; then
+    cp -r --no-preserve=ownership "$here/files/desktop/." "$root/"
+    chroot "$root" groupadd -f autologin
+    chroot "$root" groupadd -f nopasswdlogin
+    chroot "$root" usermod -aG autologin,nopasswdlogin flip
+fi
 if [ -n "$bundle" ]; then
     python3 -m pip download -q --only-binary :all: --python-version 3.12 -d "$root/tmp/wheels" $pip
     chroot "$root" /usr/lib/flipflop/install-tools --setup
@@ -149,8 +160,14 @@ if [ -n "$lab" ]; then
 fi
 chmod 440 "$root"/etc/sudoers.d/*
 chroot "$root" visudo -cq
-systemctl --root="$root" enable flipflop-console flipflop-shell flipflop-grow flipflop-tools NetworkManager systemd-timesyncd
-systemctl --root="$root" mask getty@tty1.service kmsconvt@tty1.service autovt@tty2.service
+systemctl --root="$root" enable flipflop-grow flipflop-tools NetworkManager systemd-timesyncd
+if [ -n "$desktop" ]; then
+    systemctl --root="$root" enable lightdm
+    systemctl --root="$root" set-default graphical.target
+else
+    systemctl --root="$root" enable flipflop-console flipflop-shell
+    systemctl --root="$root" mask getty@tty1.service kmsconvt@tty1.service autovt@tty2.service
+fi
 
 uuid=$(cat /proc/sys/kernel/random/uuid)
 echo "UUID=$uuid / ext4 defaults,noatime 0 1" > "$root/etc/fstab"
@@ -216,6 +233,7 @@ echo "설치(아래 /dev/sdX 는 반드시 lsblk 로 대상 장치를 확인하�
 echo "  sudo dd if=$out_img of=/dev/sdX bs=4M status=progress conv=fsync"
 if [ $target = pc ]; then
     echo "그 USB로 PC를 UEFI 부팅하세요. 서명되지 않은 GRUB이라 '보안 부팅(Secure Boot)'은 꺼야 합니다."
+    [ -z "$desktop" ] || echo "부팅하면 데스크탑(XFCE)으로 들어가고 FLIPFLOP이 창으로 열립니다. 툴은 메뉴와 터미널에서 씁니다."
 else
     echo "또는 Raspberry Pi Imager에서 'Use custom'으로 이 .img 를 고르세요. SD를 Pi에 넣고 부팅하면 됩니다."
 fi

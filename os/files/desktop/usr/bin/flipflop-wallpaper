@@ -1,0 +1,8 @@
+#!/bin/sh
+# Best-effort: set the FLIPFLOP wallpaper on every monitor xfdesktop knows.
+img=/usr/share/backgrounds/flipflop.png
+sleep 2
+for p in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep '/last-image$'); do
+    xfconf-query -c xfce4-desktop -p "$p" -s "$img" 2>/dev/null
+done
+xfdesktop --reload 2>/dev/null || true

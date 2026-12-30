@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FLIPFLOP
+Comment=승인 범위 기반 휴대용 점검 콘솔
+Exec=flipflop-gui
+Icon=/usr/share/pixmaps/flipflop.png
+Terminal=false
+Categories=System;Security;

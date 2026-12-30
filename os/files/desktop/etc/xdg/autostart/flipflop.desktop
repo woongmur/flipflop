@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=FLIPFLOP
+Exec=flipflop-gui
+Icon=/usr/share/pixmaps/flipflop.png
+Terminal=false
+X-GNOME-Autostart-enabled=true

@@ -17,7 +17,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd")
     web = sub.add_parser("web", help="브라우저 화면 (기본)")
     web.add_argument("--port", type=int, default=8765)
-    sub.add_parser("fb", help="리눅스 프레임버퍼 전체 화면 (OS 이미지용)")
+    sub.add_parser("fb", help="리눅스 프레임버퍼 전체 화면 (핸드헬드 이미지용)")
+    sub.add_parser("gui", help="창 화면 (데스크탑 이미지용)")
     sub.add_parser("init", help="프로젝트 폴더 만들기")
     sub.add_parser("list", help="모듈 목록")
     run = sub.add_parser("run", help="모듈 실행")
@@ -57,12 +58,15 @@ def _dispatch(args) -> int:
         secret.store(first)
         print("저장했습니다.")
         return 0
-    if args.cmd in ("web", "fb"):
+    if args.cmd in ("web", "fb", "gui"):
         from .device import Device
         device = Device(args.engagement)  # shows a broken scope file on screen
         if args.cmd == "fb":
             from .fb import run as run_fb
             run_fb(device)
+        elif args.cmd == "gui":
+            from .gui import run as run_gui
+            run_gui(device)
         else:
             from .webui import make_server
             server, url = make_server(device, args.port)

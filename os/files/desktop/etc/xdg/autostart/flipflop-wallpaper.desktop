@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=FLIPFLOP wallpaper
+Exec=flipflop-wallpaper
+Terminal=false
+X-GNOME-Autostart-enabled=true
