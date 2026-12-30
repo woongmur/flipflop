@@ -321,9 +321,19 @@ class PhoneTests(Base):
         for chip, version, tool in (("t8015", "16.7.10", "palera1n"), ("t8010", "15.0", "palera1n"),
                                     ("t8010", "14.8", "checkra1n"), ("t8020", "18.7.1", "Dopamine"),
                                     ("t8030", "26.0.1", "Dopamine"), ("t8030", "26.1", "-"),
-                                    ("t8110", "17.3.1", "Dopamine"), ("t8110", "18.0", "-"), ("t9999", "17.0", "-")):
+                                    ("t8110", "17.3.1", "Dopamine"), ("t8110", "18.0", "-"), ("t9999", "17.0", "-"),
+                                    # older-version tools, and A12+ sideload jailbreaks
+                                    ("s8000", "11.3", "unc0ver"), ("t8030", "14.4", "unc0ver"),
+                                    ("s8000", "13.5", "checkra1n"), ("t8101", "15.7", "Dopamine")):
             got = phone.plan(phone.Phone("u", "ios", "ready", "", version, {"chip": chip}))
             self.assertEqual(got.tool, tool, (chip, version))
+
+    def test_ios_checkm8_mentions_winra1n_and_alternatives(self):
+        got = phone.plan(phone.Phone("u", "ios", "ready", "", "14.8", {"chip": "t8015"}))
+        joined = " ".join(got.notes)
+        self.assertIn("winra1n", joined)            # the Windows GUI gets a mention
+        self.assertIn("unc0ver", joined)            # and the sideload alternatives
+        self.assertEqual(got.step, "")              # checkra1n is guidance, not automated
 
 
 class FlipperTests(Base):

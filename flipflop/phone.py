@@ -27,6 +27,26 @@ CHIPS = {"s5l8960x": 7, "t7000": 8, "t7001": 8, "s8000": 9, "s8001": 9, "s8003":
          "t8011": 10, "t8015": 11, "t8020": 12, "t8027": 12, "t8030": 13, "t8101": 14, "t8103": 14,
          "t8110": 15, "t8112": 15, "t8120": 16}
 
+# Public iOS jailbreaks we route to, by chip (A-number) and iOS version.
+# checkm8 tools use the A7-A11 bootrom exploit, so they do not care about the
+# iOS version for patching and are the most reliable; palera1n is the only one
+# FLIPFLOP runs itself. The rest install as a sideloaded app on the phone, which
+# USB cannot drive, so we give guidance. Ranges route to the right tool; always
+# verify the exact device and build on the tool's own support list.
+#          name         chip      iOS version         family      step
+IOS_TOOLS = (
+    ("palera1n",   8, 11, (15, 0, 0), (18, 9, 9), "checkm8",  "palera1n"),
+    ("checkra1n",  7, 11, (12, 0, 0), (14, 8, 1), "checkm8",  ""),
+    ("unc0ver",    7, 13, (11, 0, 0), (14, 8, 1), "sideload", ""),
+    ("Taurine",    9, 14, (14, 0, 0), (14, 8, 1), "sideload", ""),
+    ("Odyssey",    7, 13, (13, 0, 0), (13, 7, 0), "sideload", ""),
+    ("Chimera",    7, 12, (12, 0, 0), (12, 5, 7), "sideload", ""),
+    ("Electra",    7, 11, (11, 0, 0), (11, 4, 1), "sideload", ""),
+    ("Dopamine",  12, 16, (15, 0, 0), (17, 3, 1), "sideload", ""),   # A12-A16
+    ("Dopamine",  12, 13, (15, 0, 0), (18, 7, 1), "sideload", ""),   # A12/A13 reach further
+    ("Dopamine",  12, 13, (26, 0, 0), (26, 0, 1), "sideload", ""),   # and iOS 26.0-26.0.1
+)
+
 
 class PhoneError(Exception):
     """A step cannot continue; the message says what to do."""
@@ -138,27 +158,41 @@ def _plan_android(p: Phone) -> Plan:
         f"현재 빌드와 같은 순정 {p.facts['partition']}.img가 필요합니다."], "magisk")
 
 
+def _ios_notes(kind: str, chip: int, step: str) -> list[str]:
+    if kind == "checkm8":
+        notes = ["USB-A 케이블을 권장합니다. DFU 진입은 화면 안내를 따르세요.",
+                 "재부팅하면 풀리므로 다시 실행해야 합니다.",
+                 "Windows에서는 winra1n(checkra1n·palera1n을 묶은 GUI)을 쓰세요."]
+        if step:                     # palera1n: FLIPFLOP이 직접 실행
+            notes.append("언락 비밀번호가 필요합니다.")
+            if chip == 11:
+                notes.insert(0, "A11은 암호를 꺼야 합니다. iOS 16 이상은 먼저 초기화하세요.")
+        else:                        # checkra1n: 공식 도구 직접 실행
+            notes.insert(0, "공식 checkra1n을 직접 실행하세요. 자동화하지 않습니다.")
+        return notes
+    return ["앱을 사이드로드(AltStore·Sideloadly)해 폰에서 실행하는 방식입니다.",
+            "USB로 자동화할 수 없고, 재부팅하면 앱을 다시 실행해야 합니다."]
+
+
 def _plan_ios(p: Phone) -> Plan:
     match = re.match(r"\d+(\.\d+)*", p.version)
     chip = CHIPS.get(p.facts["chip"].lower())
     if not match or chip is None:
         return Plan("-", "지원 여부를 알 수 없습니다", [f"칩 {p.facts['chip'] or '불명'}: 도구의 공식 지원 목록을 확인하세요."])
     version = tuple(map(int, (match[0] + ".0.0").split(".")[:3]))
-    if 8 <= chip <= 11 and version >= (15, 0, 0):
-        notes = ["USB-A 케이블을 권장합니다. DFU 진입은 화면 안내를 따르세요.", "재부팅하면 풀리므로 다시 실행해야 합니다.",
-                 "언락 비밀번호가 필요합니다."]
-        if chip == 11:
-            notes.insert(0, "A11은 암호를 꺼야 합니다. iOS 16 이상은 먼저 초기화하세요.")
-        return Plan("palera1n", "palera1n으로 준비할 수 있습니다", notes, "palera1n")
-    if 7 <= chip <= 11 and (12, 0, 0) <= version < (15, 0, 0):
-        return Plan("checkra1n", "checkra1n 대상입니다", ["공식 도구를 직접 실행하세요. 자동화하지 않습니다."])
-    # Dopamine 3.0 (August 2026)
-    dopamine = (15, 0, 0) <= version <= (17, 3, 1) and 12 <= chip <= 16 or chip in (12, 13) and (
-        version <= (18, 7, 1) and version >= (15, 0, 0) or (26, 0, 0) <= version <= (26, 0, 1))
-    if dopamine:
-        return Plan("Dopamine", "Dopamine 3 대상입니다", [
-            "폰에 앱을 설치해 실행하는 방식이라 USB로 자동화할 수 없습니다.", "설치 전 공식 지원 목록에서 정확한 빌드를 확인하세요."])
-    return Plan("-", "알려진 공개 탈옥이 없습니다", [f"A{chip}, iOS {p.version}. 업데이트를 막고 다른 테스트 기기를 쓰세요."])
+    hits = [t for t in IOS_TOOLS if t[1] <= chip <= t[2] and t[3] <= version <= t[4]]
+    if not hits:
+        return Plan("-", "알려진 공개 탈옥이 없습니다", [f"A{chip}, iOS {p.version}. 업데이트를 막고 다른 테스트 기기를 쓰세요."])
+    # Prefer the checkm8 hardware tools, and an automatable one over guidance.
+    hits.sort(key=lambda t: (t[5] != "checkm8", not t[6]))
+    name, _cl, _ch, _vl, _vh, kind, step = hits[0]
+    notes = _ios_notes(kind, chip, step)
+    others = [n for n in dict.fromkeys(t[0] for t in hits) if n != name]
+    if others:
+        notes.append("다른 도구도 가능: " + ", ".join(others) + ".")
+    notes.append("공식 지원 목록에서 정확한 기기와 빌드를 확인하세요.")
+    tag = "checkm8 하드웨어 익스플로잇" if kind == "checkm8" else "사이드로드"
+    return Plan(name, f"{name} 대상입니다 ({tag})", notes, step)
 
 
 # --- changes ---------------------------------------------------------------
