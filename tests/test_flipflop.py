@@ -207,17 +207,19 @@ class FrontEndTests(Base):
         seen = {}
 
         class FakeShop:
-            def __init__(s, eng, serial, ask, secret_, say, report):
+            def __init__(s, eng, serial, ask, secret_, say, report, run):
                 seen["pw"], seen["serial"] = secret_(""), serial
-                s.report, s.say = report, say
+                s.report, s.say, s.run = report, say, run
 
             def prep(s):
                 s.say("DFU 확인")
                 s.report(50)
+                seen["code"] = s.run(["palera1n"])     # goes through the console lender
                 seen["ran"] = True
 
         self.enterContext(mock.patch.object(phone, "check", lambda e, ph: ""))
         self.enterContext(mock.patch.object(phone, "Workshop", FakeShop))
+        dev.enable_console()
         dev._phone(p)
         page = dev._stack[-1]
         self.assertIsInstance(page, prep.Prep)
@@ -226,12 +228,43 @@ class FrontEndTests(Base):
             dev.press(key)
         deadline = time.time() + 5
         while page.mode == "run" and time.time() < deadline:
+            req = dev.console_pending()  # stand in for the framebuffer lending its terminal
+            if req:
+                req["code"] = 0
+                req["event"].set()
             time.sleep(0.01)
         self.assertEqual(page.mode, "done")
-        self.assertEqual(seen, {"pw": "1", "serial": "SER123", "ran": True})
+        self.assertEqual(seen, {"pw": "1", "serial": "SER123", "code": 0, "ran": True})
         self.assertEqual(len(dev.frame().packed()), WIDTH * HEIGHT // 4)
         dev.press("ok")                 # any key closes the finished screen
         self.assertIsNot(dev._stack[-1], page)
+
+    def test_console_lending(self):
+        self.eng()
+        dev = Device(self.root)
+        dev.enable_console()
+        got = {}
+
+        def worker():
+            got["code"] = dev._console_run(["palera1n", "-x"])
+
+        t = threading.Thread(target=worker)
+        t.start()
+        req, deadline = None, time.time() + 2
+        while req is None and time.time() < deadline:
+            req = dev.console_pending()
+            time.sleep(0.005)
+        self.assertEqual(req["cmd"], ["palera1n", "-x"])    # the front end sees the request
+        req["code"] = 0
+        req["event"].set()
+        t.join(2)
+        self.assertEqual(got["code"], 0)                    # and the worker unblocks with the code
+
+    def test_console_falls_back_without_front_end(self):
+        self.eng()
+        dev = Device(self.root)                             # no enable_console(): run it directly
+        self.assertEqual(dev._console_run(["true"]), 0)
+        self.assertNotEqual(dev._console_run(["false"]), 0)
 
     def test_untrusted_text(self):
         self.assertNotIn("\x1b", Finding("info", "a\x1b[31m\n# b").title)

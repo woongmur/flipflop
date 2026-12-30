@@ -6,6 +6,7 @@ import mmap
 import os
 import select
 import struct
+import subprocess
 import termios
 import time
 import tty
@@ -72,15 +73,46 @@ def _active_vt() -> str:
     return Path("/sys/class/tty/tty0/active").read_text().strip()
 
 
+def _lend_console(screen: Framebuffer, saved, cmd: list[str]) -> int:
+    """Give the terminal to an interactive tool (palera1n), then take it back.
+    The UI's own VT drops to text so the tool's TUI, rootful choice and DFU
+    prompts are visible; a key press returns to the graphics UI afterwards."""
+    fcntl.ioctl(0, KDSETMODE, KD_TEXT)
+    termios.tcsetattr(0, termios.TCSANOW, saved)                 # cooked, so the tool can read input
+    os.write(1, "\x1b[2J\x1b[H\r\n=== FLIPFLOP: 외부 도구 실행 ===\r\n".encode())
+    os.write(1, f"$ {' '.join(cmd)}\r\n\r\n".encode())
+    try:
+        code = subprocess.run(cmd, stdin=0, stdout=1, stderr=2).returncode
+    except OSError as exc:
+        os.write(2, f"{exc}\r\n".encode())
+        code = 255
+    os.write(1, f"\r\n[코드 {code}] 아무 키나 누르면 FLIPFLOP으로 돌아갑니다 ".encode())
+    try:
+        os.read(0, 16)
+    except OSError:
+        pass
+    tty.setraw(0)
+    fcntl.ioctl(0, KDSETMODE, KD_GRAPHICS)
+    screen.activate()
+    return code
+
+
 def run(device: Device) -> None:
     """Must own a virtual terminal. F2 or q switches to the shell on tty2."""
     screen = Framebuffer()
     mine = os.path.basename(os.ttyname(0))
     saved = termios.tcgetattr(0)
     shown = None
+    device.enable_console()         # interactive tools may borrow this terminal
     try:
         tty.setraw(0)
         while True:
+            req = device.console_pending()
+            if req is not None:     # a step wants the terminal (e.g. palera1n)
+                req["code"] = _lend_console(screen, saved, req["cmd"])
+                req["event"].set()
+                shown = None
+                continue
             if _active_vt() != mine:
                 shown = None
             else:

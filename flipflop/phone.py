@@ -216,11 +216,15 @@ class Workshop:
 
     def __init__(self, eng: Engagement, serial: str, ask: Callable[[str], str],
                  ask_secret: Callable[[str], str], say: Callable[[str], None],
-                 report: Callable[[float], None] = lambda _p: None):
+                 report: Callable[[float], None] = lambda _p: None,
+                 run: Callable[[list[str]], int] = lambda cmd: subprocess.run(cmd).returncode):
         if not SERIAL.fullmatch(serial):
             raise PhoneError("시리얼 형식이 올바르지 않습니다")
         self.eng, self.serial, self.ask, self.ask_secret, self.say = eng, serial, ask, ask_secret, say
         self.report = report     # 0..100, for a progress screen; ignored on the CLI
+        # Runs an interactive tool (palera1n). The CLI runs it here; the device UI
+        # hands it to the console so its TUI, rootful choice and DFU prompts show.
+        self.run = run
         self.files = eng.root / "phones"
         self.dir = self.files / serial.replace(":", "_")
 
@@ -344,8 +348,8 @@ class Workshop:
         self._confirm("palera1n 실행", password=True)
         self.report(45)
         self._record(Path(tool))
-        self.say("palera1n 실행 중. DFU 진입은 화면 안내를 따르세요.")
-        code = subprocess.run([tool] if os.geteuid() == 0 else ["sudo", tool]).returncode
+        self.say("palera1n 실행 중. 메뉴에서 rootful을 고르고 DFU 안내를 따르세요.")
+        code = self.run([tool] if os.geteuid() == 0 else ["sudo", tool])
         self.eng.audit.write("phone", serial=self.serial, action="palera1n 종료", code=code)
         if code:
             raise PhoneError(f"palera1n이 코드 {code}로 끝났습니다")

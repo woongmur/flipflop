@@ -6,6 +6,7 @@ GPIO buttons can be added without touching any screen.
 from __future__ import annotations
 
 import datetime as dt
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -33,7 +34,32 @@ class Device:
         self._lock = threading.RLock()
         self._home = Home(self._mode, self._menu, lambda: self._stack.append(Glitch()))
         self._stack: list[Page] = [self._home]
+        self._console_on = False       # a front end owns a terminal it can lend
+        self._console_req: dict | None = None
         self._reload()
+
+    # --- lending the console to an interactive tool (palera1n) ----------------
+
+    def enable_console(self) -> None:
+        """A front end with a real terminal (the framebuffer) calls this so that
+        interactive tools run on it instead of a dead background subprocess."""
+        self._console_on = True
+
+    def console_pending(self) -> dict | None:
+        """The front end polls this; it gets a request at most once."""
+        with self._lock:
+            req, self._console_req = self._console_req, None
+        return req
+
+    def _console_run(self, cmd: list[str]) -> int:
+        """Called from a worker thread; blocks until the console has run `cmd`."""
+        if not self._console_on:
+            return subprocess.run(cmd).returncode
+        req = {"cmd": list(cmd), "event": threading.Event(), "code": 255}
+        with self._lock:
+            self._console_req = req
+        req["event"].wait()
+        return req["code"]
 
     def press(self, key: str) -> None:
         with self._lock:
@@ -207,7 +233,7 @@ class Device:
             def work() -> None:
                 try:
                     shop = phone.Workshop(eng, p.serial, lambda _q: p.serial,
-                                          lambda _q: password, say, report)
+                                          lambda _q: password, say, report, self._console_run)
                     shop.prep()
                     with self._lock:
                         page.finish(True, "준비 완료")
