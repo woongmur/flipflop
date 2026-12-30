@@ -41,8 +41,10 @@ class Prep:
         self.lines: list[str] = []
         self.result = ""
         self._cracks = _make_cracks(label) if os == "ios" else []
+        self._shards = _make_shards(label) if os == "ios" else []
         self._cells = _make_cells() if os == "android" else []
         self._t = 0.0
+        self._done_t = 0.0
 
     # --- input ---------------------------------------------------------------
 
@@ -105,6 +107,7 @@ class Prep:
     def finish(self, ok: bool, text: str) -> None:
         self.percent = 100.0 if ok else self.percent
         self.result, self.mode, self.busy = text, "done" if ok else "error", False
+        self._done_t = time.monotonic()
 
     # --- drawing -------------------------------------------------------------
 
@@ -186,7 +189,10 @@ class Prep:
 
     def _fracture(self, c: Canvas, now: float) -> None:
         frac = self.shown / 100
-        shatter = max(0.0, frac - 0.82) / 0.18
+        # Glass sheen: static reflection streaks so it reads as a pane before it cracks.
+        for sx in (-30, 70, 170):
+            c.line(sx, 0, sx + 90, HEIGHT, 1, 2)
+        # Cracks spread outward from the center as the percentage climbs.
         for x1, y1, x2, y2, at, bright in self._cracks:
             if frac < at:
                 continue
@@ -194,35 +200,60 @@ class Prep:
             ex, ey = x1 + (x2 - x1) * grow, y1 + (y2 - y1) * grow
             level = 3 if bright or (frac - at) < 0.05 else 2
             c.line(x1, y1, round(ex), round(ey), level, 2 if bright else 1)
-        if shatter > 0:                  # the glass gives way
-            rnd = random.Random(7)
-            flicker = 3 if int(now * 12) % 2 else 2
-            for _ in range(int(shatter * 60)):
-                a = rnd.uniform(0, math.tau)
-                d = rnd.uniform(20, 150) * shatter
-                c.line(CX, CY, round(CX + math.cos(a) * d), round(CY + math.sin(a) * d), flicker, 1)
+        # Past ~70% the shards outline themselves, glass about to let go.
+        loosen = max(0.0, frac - 0.7) / 0.3
+        if loosen > 0:
+            for p0, p1, p2, cx, cy, delay, _speed, _drift in self._shards:
+                if delay <= loosen:
+                    c.line(*p0, *p1, 2, 1)
+                    c.line(*p1, *p2, 2, 1)
+                    c.line(*p2, *p0, 2, 1)
 
     def _impact(self, c: Canvas, now: float) -> None:
         if self.os == "android":
             for gx in range(0, WIDTH, 6):
                 c.box(gx, 0, 5, HEIGHT, 3 if (gx // 6 + int(now * 20)) % 6 else 2)
-            head, sub = "ROOTED", self.tool
-        else:
-            rnd = random.Random(1)
-            pts = [(CX, CY)] + [(rnd.randint(0, WIDTH), rnd.randint(0, HEIGHT)) for _ in range(26)]
-            for i in range(1, len(pts)):
-                c.line(*pts[i], *pts[(i * 7) % len(pts)], 3, 1)
-                c.line(CX, CY, *pts[i], 2, 1)
-            head, sub = "JAILBROKEN", self.tool
+            self._headline(c, "ROOTED")
+            return
+        # iOS: the screen is still a sheet of dark glass; it shatters and the
+        # shards fall away under gravity, leaving the red behind — the escape.
+        t = now - self._done_t
+        c.box(0, 0, WIDTH, HEIGHT, 3)                  # red, revealed as glass clears
+        if t < 0.12:                                   # the break flashes white-bright
+            c.box(0, 0, WIDTH, HEIGHT, 0)
+        standing = 0
+        for p0, p1, p2, cx, cy, delay, speed, drift in self._shards:
+            td = t - delay * 0.5
+            if td <= 0:
+                pts, edge = (p0, p1, p2), 1
+            else:
+                dy = int(260 * speed * td * td)         # accelerating fall
+                dx = int(drift * td * 120)              # bursts outward, then down
+                spin = int(td * 40)                     # a little tumble
+                pts = tuple((x + dx + (i - 1) * spin, y + dy) for i, (x, y) in enumerate((p0, p1, p2)))
+                edge = 1
+            if min(q[1] for q in pts) > HEIGHT:
+                continue                                # fallen off the screen
+            standing += 1
+            _fill_tri(c, pts, 0)                        # dark glass piece over the red
+            c.line(*pts[0], *pts[1], edge, 1)
+            c.line(*pts[1], *pts[2], edge, 1)
+            c.line(*pts[2], *pts[0], edge, 1)
+        if t > 0.3:                                     # the word burns through the red
+            self._headline(c, "JAILBROKEN", bg=3, ink=0, shadow=1, settled=standing == 0)
+
+    def _headline(self, c: Canvas, head: str, bg: int = 0, ink: int = 3, shadow: int = 1,
+                  settled: bool = True) -> None:
         bar = 26
-        c.box(0, CY - bar, WIDTH, bar * 2, 0)
+        c.box(0, CY - bar, WIDTH, bar * 2, bg)
         hx = (WIDTH - BOLD.width(head)) // 2
-        c.text(hx + 1, CY - 15, head, BOLD, 1)          # shadow for weight
-        c.text(hx, CY - 16, head, BOLD, 3)
-        c.text((WIDTH - SMALL.width(sub)) // 2, CY + 2, sub, SMALL, 2)
-        hint = "아무 키나 누르면 닫힘"
-        c.rbox((WIDTH - SMALL.width(hint) - 12) // 2, HEIGHT - 22, SMALL.width(hint) + 12, 14, 3, 0)
-        c.text((WIDTH - SMALL.width(hint)) // 2, HEIGHT - 20, hint, SMALL, 3)
+        c.text(hx + 1, CY - 15, head, BOLD, shadow)
+        c.text(hx, CY - 16, head, BOLD, ink)
+        c.text((WIDTH - SMALL.width(self.tool)) // 2, CY + 2, self.tool, SMALL, ink)
+        if settled:
+            hint = "아무 키나 누르면 닫힘"
+            c.rbox((WIDTH - SMALL.width(hint) - 12) // 2, HEIGHT - 22, SMALL.width(hint) + 12, 14, ink, bg)
+            c.text((WIDTH - SMALL.width(hint)) // 2, HEIGHT - 20, hint, SMALL, ink)
 
     def describe(self) -> str:
         if self.mode == "done":
@@ -262,3 +293,48 @@ def _make_cracks(seed: str):
     for i in range(8):
         grow(CX, CY, i / 8 * math.tau + rnd.uniform(-0.3, 0.3), 9, i % 2 == 0)
     return segs
+
+
+def _make_shards(seed: str):
+    """Triangles tiling the whole screen; center ones let go first, then gravity."""
+    rnd = random.Random((hash(seed) ^ 0x5A5A) & 0xFFFF)
+    cols, rows = 8, 6
+    vx = [[0, 0] for _ in range((cols + 1) * (rows + 1))]
+    for j in range(rows + 1):
+        for i in range(cols + 1):
+            jit = 10
+            x = i * WIDTH / cols + (0 if i in (0, cols) else rnd.uniform(-jit, jit))
+            y = j * HEIGHT / rows + (0 if j in (0, rows) else rnd.uniform(-jit, jit))
+            vx[j * (cols + 1) + i] = (round(x), round(y))
+    maxd = math.hypot(CX, CY)
+    shards = []
+    for j in range(rows):
+        for i in range(cols):
+            a = vx[j * (cols + 1) + i]
+            b = vx[j * (cols + 1) + i + 1]
+            d = vx[(j + 1) * (cols + 1) + i]
+            e = vx[(j + 1) * (cols + 1) + i + 1]
+            for tri in ((a, b, e), (a, e, d)):
+                cx = sum(p[0] for p in tri) / 3
+                cy = sum(p[1] for p in tri) / 3
+                delay = math.hypot(cx - CX, cy - CY) / maxd + rnd.uniform(0, 0.15)
+                drift = (cx - CX) / WIDTH + rnd.uniform(-0.2, 0.2)
+                shards.append((*tri, round(cx), round(cy), delay, rnd.uniform(0.8, 1.5), drift))
+    return shards
+
+
+def _fill_tri(c: Canvas, pts, level: int) -> None:
+    (x0, y0), (x1, y1), (x2, y2) = sorted(pts, key=lambda p: p[1])
+    if y2 == y0:
+        return
+
+    def span(ya, yb, xa, xb, xc, xd, y):
+        t1 = 0 if yb == ya else (y - ya) / (yb - ya)
+        t2 = 0 if (y2 - y0) == 0 else (y - y0) / (y2 - y0)
+        c.line(round(xa + (xb - xa) * t1), y, round(xc + (xd - xc) * t2), y, level, 1)
+
+    for y in range(max(0, y0), min(HEIGHT, y2 + 1)):
+        if y < y1:
+            span(y0, y1, x0, x1, x0, x2, y)
+        else:
+            span(y1, y2, x1, x2, x0, x2, y)
