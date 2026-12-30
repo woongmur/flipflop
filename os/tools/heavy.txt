@@ -1,0 +1,5 @@
+# 크래킹, 리버싱, 앱 분석, 포렌식. CPU와 메모리를 많이 씀 (pc)
+hashcat ncrack
+radare2 gdb gdb-multiarch gdbserver binwalk python3-pwntools python3-ropgadget strace ltrace patchelf upx-ucl
+apktool androguard aapt apksigner
+sleuthkit foremost scalpel testdisk yara steghide lynis chkrootkit

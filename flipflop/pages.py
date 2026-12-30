@@ -1,0 +1,249 @@
+"""Screens. Each page draws itself and reacts to six keys."""
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+from .canvas import BODY, BOLD, HEIGHT, INK, LIGHT, MID, PAPER, SMALL, WIDTH, Canvas
+from .icons import ICONS
+
+BAR = 15                    # title bar height
+FOOT = HEIGHT - 15          # softkey area
+ARROWS = {"left": [0x0800, 0x1800, 0x3800, 0x7800, 0x3800, 0x1800, 0x0800],
+          "down": [0x0000, 0xFE00, 0x7C00, 0x3800, 0x1000, 0x0000],
+          "ok": [0x0000, 0x3800, 0x7C00, 0x7C00, 0x7C00, 0x3800]}
+LEVELS = {"high": 3, "medium": 2, "low": 1, "info": 0}
+
+
+def title_bar(c: Canvas, title: str, right: str = "") -> None:
+    c.box(0, 0, WIDTH, BAR)
+    c.text(6, 1, BOLD.fit(title, 170), BOLD, PAPER)
+    c.text(WIDTH - 6 - SMALL.width(right), 3, right, SMALL, PAPER)
+
+
+def softkey(c: Canvas, glyph: str, label: str, side: str) -> None:
+    """Tab growing out of the bottom edge, naming what a button does."""
+    w = SMALL.width(label) + 25
+    x = {"left": 0, "center": (WIDTH - w) // 2, "right": WIDTH - w}[side]
+    for i in range(13):
+        grow = min(i, 3) - 3
+        left, right = (0 if side == "left" else -grow), (0 if side == "right" else -grow)
+        c.box(x + left, HEIGHT - 13 + i, w - left - right, 1)
+    c.bitmap(x + 7, HEIGHT - 10, ARROWS[glyph], PAPER)
+    c.text(x + 18, HEIGHT - 11, label, SMALL, PAPER)
+
+
+def scrollbar(c: Canvas, top: int, bottom: int, first: int, shown: int, total: int) -> None:
+    if total <= shown:
+        return
+    height = bottom - top
+    for y in range(top, bottom, 3):
+        c.box(WIDTH - 4, y, 1, 1, MID)
+    size = max(8, height * shown // total)
+    c.box(WIDTH - 5, top + (height - size) * first // (total - shown), 3, size)
+
+
+def severity(c: Canvas, x: int, y: int, name: str, level: int) -> None:
+    """Rising bars: three for high, none filled for info."""
+    for i in range(3):
+        h = 4 + i * 3
+        c.box(x + i * 4, y + 10 - h, 3, h, level if i < LEVELS[name] else (MID if level == PAPER else LIGHT))
+
+
+class Page:
+    busy = False
+
+    def key(self, key: str) -> None: ...
+    def draw(self, c: Canvas) -> None: ...
+    def describe(self) -> str: ...
+
+
+class Home(Page):
+    """A flip-flop holds 0 or 1. So does this screen."""
+    MODES = (("ZERO", "무선 · 카드 · USB"), ("ONE", "네트워크 · 웹 · TLS"))
+
+    def __init__(self, open_mode: Callable[[int], None], open_menu: Callable[[], None],
+                 oscillate: Callable[[], None]):
+        self.state, self._mode, self._menu, self._oscillate = 0, open_mode, open_menu, oscillate
+        self._flips: list[float] = []
+        self.project = self.status = ""
+
+    def key(self, key):
+        if key in ("left", "right"):
+            flipped, self.state = self.state != int(key == "right"), int(key == "right")
+            now = time.monotonic()
+            self._flips = [t for t in self._flips if now - t < 4] + [now] * flipped
+            if len(self._flips) >= 8:
+                self._flips = []
+                self._oscillate()
+        elif key == "ok":
+            self._mode(self.state)
+        elif key in ("down", "up"):
+            self._menu()
+
+    def draw(self, c):
+        c.text(6, 2, BODY.fit(self.project, 160), BODY)
+        c.text(WIDTH - 6 - SMALL.width(self.status), 4, self.status, SMALL)
+        for i, (name, about) in enumerate(self.MODES):
+            on = i == self.state
+            x, y, w, h = 4 + i * 126, 18, 122, 107
+            c.rbox(x, y, w, h, 6, INK if on else MID)
+            if not on:
+                c.rbox(x + 1, y + 1, w - 2, h - 2, 5, PAPER)
+            fg, bg = (PAPER, INK) if on else (MID, PAPER)
+            mid = x + w // 2
+            if i == 0:
+                c.rbox(mid - 19, y + 11, 38, 54, 19, fg)
+                c.rbox(mid - 8, y + 22, 16, 32, 8, bg)
+            else:
+                c.box(mid - 5, y + 11, 11, 54, fg)
+                for n in range(11):  # flag of the numeral
+                    c.box(mid - 5 - n, y + 11 + n, n, 11, fg)
+            c.text(mid - BOLD.width(name) // 2, y + 72, name, BOLD, fg)
+            c.text(mid - SMALL.width(about) // 2, y + 88, about, SMALL, fg)
+        softkey(c, "down", "메뉴", "left")
+        softkey(c, "ok", "열기", "right")
+
+    def describe(self):
+        return f"{self.project}, {self.status}. 선택: {' '.join(self.MODES[self.state])}"
+
+
+class List(Page):
+    """items: (icon or severity, label, note, action)"""
+    ROW, SHOWN = 30, 4
+
+    def __init__(self, title: str, items: list[tuple], right: str = ""):
+        self.title, self.items, self.right = title, items, right
+        self.pos = self.first = 0
+
+    def key(self, key):
+        if key in ("up", "down"):
+            self.pos = (self.pos + (1 if key == "down" else -1)) % len(self.items)
+            self.first = min(max(self.first, self.pos - self.SHOWN + 1), self.pos)
+        elif key in ("ok", "right"):
+            self.items[self.pos][3]()
+
+    def draw(self, c):
+        title_bar(c, self.title, self.right)
+        width = WIDTH - (12 if len(self.items) > self.SHOWN else 6)
+        for n, (mark, label, note, _) in enumerate(self.items[self.first:self.first + self.SHOWN]):
+            on = self.first + n == self.pos
+            y = BAR + 2 + n * (self.ROW + 2)
+            if on:
+                c.rbox(3, y, width, self.ROW, 5)
+            fg = PAPER if on else INK
+            if mark in LEVELS:
+                severity(c, 11, y + 10, mark, fg)
+            else:
+                c.bitmap(9, y + 7, ICONS[mark], fg)
+            font = BOLD if on else BODY
+            c.text(32, y + (3 if note else 9), font.fit(label, width - 38), font, fg)
+            if note:
+                c.text(32, y + 17, SMALL.fit(note, width - 38), SMALL, LIGHT if on else MID)
+        scrollbar(c, BAR + 4, HEIGHT - 4, self.first, self.SHOWN, len(self.items))
+
+    def describe(self):
+        _, label, note, _ = self.items[self.pos]
+        return f"{self.title} {self.right}. {self.pos + 1}/{len(self.items)} {label}. {note}"
+
+
+class Text(Page):
+    """rows: (style, text); style is "head", "label" or "body"."""
+
+    def __init__(self, title: str, rows: list[tuple[str, str]], right: str = ""):
+        self.title, self.right, self.rows, self.offset = title, right, rows, 0
+        self._lines: list[tuple[str, str, int]] = []
+        y = 0
+        for style, text in rows:
+            font = BOLD if style == "head" else SMALL if style == "label" else BODY
+            y += 5 if style == "label" and y else 0
+            for line in font.wrap(text, WIDTH - 22):
+                self._lines.append((style, line, y))
+                y += 14
+            y += 2
+        self._height = y
+        self._max = max(0, y - (HEIGHT - BAR - 8))
+
+    def key(self, key):
+        if key in ("up", "down"):
+            self.offset = min(max(self.offset + (28 if key == "down" else -28), 0), self._max)
+
+    def draw(self, c):
+        c.clip = (BAR + 1, HEIGHT)
+        for style, line, y in self._lines:
+            y += BAR + 5 - self.offset
+            if style == "label":
+                c.rbox(8, y, SMALL.width(line) + 8, 12, 3)
+                c.text(12, y + 1, line, SMALL, PAPER)
+            else:
+                c.text(8, y, line, BOLD if style == "head" else BODY)
+        c.clip = (0, HEIGHT)
+        title_bar(c, self.title, self.right)
+        view = HEIGHT - BAR - 8
+        scrollbar(c, BAR + 4, HEIGHT - 4, self.offset, view, max(self._height, view))
+
+    def describe(self):
+        return f"{self.title}. " + " ".join(t for _, t in self.rows)
+
+
+class Notice(Page):
+    def __init__(self, title: str, icon: str, head: str, body: str):
+        self.title, self.icon, self.head, self.body = title, icon, head, body
+
+    def draw(self, c):
+        title_bar(c, self.title)
+        c.rbox(14, 40, 33, 33, 8)
+        c.bitmap(23, 49, ICONS[self.icon], PAPER)
+        y = 42
+        for font, text in ((BOLD, self.head), (BODY, self.body)):
+            for line in font.wrap(text, WIDTH - 74):
+                c.text(60, y, line, font)
+                y += 14
+            y += 3
+        softkey(c, "left", "뒤로", "left")
+
+    def describe(self):
+        return f"{self.title}. {self.head}. {self.body}"
+
+
+class Running(Page):
+    busy = True
+
+    def __init__(self, title: str, target: str):
+        self.title, self.target = title, target
+        self.found, self._start = 0, time.monotonic()
+
+    def draw(self, c):
+        elapsed = time.monotonic() - self._start
+        title_bar(c, self.title, f"{int(elapsed)}초")
+        c.text(12, 34, "실행 중", BOLD)
+        c.text(12, 50, BODY.fit(self.target, WIDTH - 24))
+        c.rbox(12, 74, WIDTH - 24, 12, 4)
+        c.rbox(14, 76, WIDTH - 28, 8, 3, PAPER)
+        span = WIDTH - 32 - 44
+        at = int(elapsed * 90) % (2 * span)
+        c.rbox(16 + min(at, 2 * span - at), 78, 44, 4, 2)
+        c.text(12, 96, f"{self.found}건")
+
+    def describe(self):
+        return f"{self.title} 실행 중. {self.target}"
+
+
+class Glitch(Page):
+    """Flip fast enough and the circuit oscillates. Decoration only."""
+
+    def draw(self, c):
+        c.box(0, 0, WIDTH, HEIGHT)
+        high = False
+        for x in range(0, WIDTH, 16):
+            top, bottom = 24, 52
+            c.box(x, top if high else bottom, 17, 2, PAPER)
+            c.box(x, top, 2, bottom - top + 2, PAPER)
+            high = not high
+        c.text(12, 70, "0과 1 사이에서 발진 중", BOLD, PAPER)
+        c.text(12, 92, "$ make me a sandwich", BODY, LIGHT)
+        c.text(12, 106, "$ sudo make me a sandwich", BODY, PAPER)
+        c.text(12, 124, "Okay.", BOLD, PAPER)
+
+    def describe(self):
+        return "0과 1 사이에서 발진 중. sudo make me a sandwich. Okay."

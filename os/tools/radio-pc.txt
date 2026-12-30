@@ -1,0 +1,2 @@
+# 우분투가 amd64로만 제공하는 Wi-Fi 툴 (pc)
+aircrack-ng bully mdk4 wifite

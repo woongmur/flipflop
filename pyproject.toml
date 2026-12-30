@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flipflop"
+version = "0.1.0"
+description = "Scope-enforced portable pentest console (ZERO: radio/card/USB, ONE: network)"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+flipflop = "flipflop.cli:main"
+
+[tool.setuptools]
+packages = ["flipflop", "flipflop.modules"]
+
+[tool.setuptools.package-data]
+flipflop = ["web/*", "fonts/*"]

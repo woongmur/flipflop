@@ -1,0 +1,11 @@
+[Unit]
+Description=Grow the root filesystem once
+ConditionPathExists=!/var/lib/flipflop/grown
+After=systemd-remount-fs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/flipflop/grow-root
+
+[Install]
+WantedBy=multi-user.target

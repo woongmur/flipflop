@@ -1,0 +1,8 @@
+# 네트워크, 웹, 인증 점검. 모든 기기 (root와 raw 소켓이 필요 없음)
+dnsutils whois ncat socat proxychains4 sshuttle nmap
+smbclient smbmap ldap-utils snmp onesixtyone nbtscan python3-impacket
+dnsrecon dnsenum fierce
+sqlmap nikto ffuf gobuster dirb wfuzz whatweb wafw00f wapiti
+sslscan testssl.sh
+hydra medusa john hashid crunch cewl
+libimage-exiftool-perl python3-scapy python3-venv pipx git jq tmux

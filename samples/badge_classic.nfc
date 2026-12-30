@@ -1,0 +1,12 @@
+Filetype: Flipper NFC device
+Version: 4
+# Synthetic data, not a real card
+Device type: Mifare Classic
+UID: DE AD BE EF
+ATQA: 00 04
+SAK: 08
+Mifare Classic type: 1K
+Data format version: 2
+Block 0: DE AD BE EF 22 08 04 00 00 00 00 00 00 00 00 00
+Block 3: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
+Block 7: 11 22 33 44 55 66 FF 07 80 69 66 55 44 33 22 11

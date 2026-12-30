@@ -1,0 +1,191 @@
+#!/bin/bash
+# Build a FLIPFLOP OS image. Run as root on Ubuntu 24.04+:
+#   os/build.sh pc|pi|mobile          work image
+#   os/build.sh pc|pi --lab           deliberately vulnerable training target
+# TOOLS=none leaves the tool packages (os/tools/*.txt) out, for a quick test build.
+# FLIPFLOP_PASSWORD sets the unlock/sudo password; without it you are asked.
+set -euo pipefail
+
+main() {  # parsed whole before it runs, so editing this file mid-build is safe
+
+target=${1:-} lab=
+[ "${2:-}" != --lab ] || lab=-lab
+case $target in
+    pc)     arch=amd64 kernel=linux-image-generic tools="base packet radio radio-pc hardware heavy" pip="pyflipper==0.22 ufbt==0.2.6" ;;
+    pi)     arch=arm64 kernel=linux-image-raspi,linux-firmware-raspi,linux-firmware tools="base packet radio hardware gpio" pip="pyflipper==0.22" ;;
+    mobile) arch=arm64 kernel= tools=base pip= ;;
+    *)      echo "usage: $0 pc|pi [--lab] | mobile" >&2; exit 2 ;;
+esac
+[ "$target$lab" != mobile-lab ] || { echo "mobile에는 --lab이 없습니다" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "root로 실행하세요" >&2; exit 1; }
+
+password=
+if [ $target != mobile ] && [ -z "$lab" ]; then
+    password=${FLIPFLOP_PASSWORD:-}
+    if [ -z "$password" ] && [ -t 0 ]; then
+        read -rsp "언락/sudo 비밀번호 (10자 이상, 비우면 둘 다 잠김): " password; echo
+        read -rsp "한 번 더: " again; echo
+        [ "$password" = "$again" ] || { echo "두 비밀번호가 다릅니다" >&2; exit 1; }
+    fi
+    [ -z "$password" ] || [ ${#password} -ge 10 ] || { echo "10자 이상이어야 합니다" >&2; exit 1; }
+    [ -n "$password" ] || echo "비밀번호 없음: 폰 언락과 sudo가 잠긴 이미지를 만듭니다" >&2
+fi
+unset FLIPFLOP_PASSWORD
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(dirname "$here")
+out=${OUT:-$repo/out}
+suite=noble
+if [ $arch = amd64 ]; then mirror=http://archive.ubuntu.com/ubuntu; else mirror=http://ports.ubuntu.com/ubuntu-ports; fi
+mirror=${MIRROR:-$mirror}
+mkdir -p "$out"
+work=$(mktemp -d "$out/.build-$target.XXXXXX")
+trap "rm -rf '$work'" EXIT
+root=$work/root
+
+[ -z "$pip" ] || python3 -m pip --version >/dev/null || { echo "호스트에 python3-pip이 필요합니다" >&2; exit 1; }
+pkgs=python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client
+if [ $target != mobile ]; then
+    pkgs+=,$kernel,initramfs-tools,zstd,systemd-sysv,dbus,libpam-systemd,systemd-timesyncd,udev,kmod
+    pkgs+=,sudo,network-manager,wpasupplicant,kbd,kmscon,libgl1-mesa-dri,fonts-nanum-coding,cloud-guest-utils,fdisk
+    pkgs+=,adb,fastboot,android-sdk-platform-tools-common,libimobiledevice-utils
+    pkgs+=,iputils-ping,libcap2-bin
+fi
+[ "${TOOLS:-}" != none ] || tools= pip=
+for list in $tools; do
+    pkgs+=,$(grep -v '^#' "$here/tools/$list.txt" | xargs | tr ' ' ,)
+done
+
+hooks=()
+# usbmuxd's preinst needs adduser but does not declare it, so install it afterwards.
+[ $target = mobile ] || hooks+=(--customize-hook='APT_CONFIG=$MMDEBSTRAP_APT_CONFIG apt-get install --yes usbmuxd')
+sources=()
+for pocket in $suite $suite-updates $suite-security; do
+    sources+=("deb $mirror $pocket main restricted universe multiverse")
+done
+mmdebstrap --mode=root --architectures=$arch --variant=minbase --include="$pkgs" \
+    --aptopt='APT::Install-Recommends "false"' "${hooks[@]}" $suite "$root" "${sources[@]}"
+
+# The build machine's proxy settings and identity must not ship.
+rm -f "$root/etc/apt/apt.conf.d/99mmdebstrap"
+[ ! -e "$root/etc/machine-id" ] || : > "$root/etc/machine-id"
+echo flipflop > "$root/etc/hostname"
+printf '127.0.0.1 localhost flipflop\n::1 localhost\n' > "$root/etc/hosts"
+chroot "$root" useradd --create-home --shell /bin/bash flip   # no password: console only
+
+install -d "$root/opt/flipflop"
+cp -r --no-preserve=ownership "$repo/flipflop" "$root/opt/flipflop/"
+find "$root/opt/flipflop" -name __pycache__ -prune -exec rm -rf {} +
+cp -r --no-preserve=ownership "$here/files/common/." "$root/"
+install -d "$root/usr/share/flipflop/tools"
+for list in $tools; do cp "$here/tools/$list.txt" "$root/usr/share/flipflop/tools/"; done
+
+if [ $target = mobile ]; then
+    # Android has no resolv.conf to share. Edit this for internal DNS.
+    rm -f "$root/etc/resolv.conf"
+    echo 'nameserver 1.1.1.1' > "$root/etc/resolv.conf"
+    XZ_OPT=-T0 tar -C "$root" --numeric-owner --exclude='./dev/*' -cJf "$out/flipflop-mobile-arm64.tar.xz" .
+    ls -lh "$out/flipflop-mobile-arm64.tar.xz"
+    exit
+fi
+
+cp -r --no-preserve=ownership "$here/files/device/." "$root/"
+chroot "$root" usermod -aG plugdev,dialout flip
+if [ -n "$pip" ]; then
+    python3 -m pip download -q --only-binary :all: --python-version 3.12 -d "$root/tmp/wheels" $pip
+    chroot "$root" python3 -m venv /opt/flipper-tools
+    chroot "$root" sh -c '/opt/flipper-tools/bin/pip install -q --no-index /tmp/wheels/*.whl'
+    rm -rf "$root/tmp/wheels"
+    [ ! -e "$root/opt/flipper-tools/bin/ufbt" ] || ln -s /opt/flipper-tools/bin/ufbt "$root/usr/local/bin/ufbt"
+fi
+# ICMP and raw sockets for the operator without root.
+for tool in nmap tcpdump masscan arp-scan netdiscover hping3 dumpcap bettercap; do
+    path=$(chroot "$root" sh -c "readlink -f \"\$(command -v $tool)\"") || continue
+    [ -n "$path" ] || continue
+    chroot "$root" chgrp flip "$path"
+    chroot "$root" chmod 750 "$path"
+    chroot "$root" setcap cap_net_raw,cap_net_admin+eip "$path"
+done
+if [ -n "$password" ]; then
+    printf 'root:%s\n' "$password" | chroot "$root" chpasswd
+    printf '%s\n' "$password" | chroot "$root" /usr/bin/flipflop passwd
+fi
+if [ -n "$lab" ]; then
+    cp -r --no-preserve=ownership "$here/files/lab/." "$root/"
+    chroot "$root" useradd --create-home --shell /usr/sbin/nologin labweb
+    flags=$out/flipflop-lab-$target-flags.txt
+    : > "$flags"
+    for path in home/labweb/flag.txt root/flag.txt; do
+        flag="FLIP{$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')}"
+        echo "$flag" > "$root/$path"
+        echo "/$path $flag" >> "$flags"
+    done
+    chmod 600 "$root/root/flag.txt" "$flags"
+    systemctl --root="$root" enable flipflop-lab-web
+fi
+chmod 440 "$root"/etc/sudoers.d/*
+chroot "$root" visudo -cq
+systemctl --root="$root" enable flipflop-console flipflop-shell flipflop-grow NetworkManager systemd-timesyncd
+systemctl --root="$root" mask getty@tty1.service kmsconvt@tty1.service autovt@tty2.service
+
+uuid=$(cat /proc/sys/kernel/random/uuid)
+echo "UUID=$uuid / ext4 defaults,noatime 0 1" > "$root/etc/fstab"
+args="root=UUID=$uuid rootwait rw quiet"
+boot=$work/boot
+mkdir "$boot"
+
+if [ $target = pc ]; then
+    cat > "$work/grub.cfg" <<CFG
+insmod part_gpt
+insmod ext2
+search --no-floppy --fs-uuid --set=root $uuid
+linux /boot/vmlinuz $args
+initrd /boot/initrd.img
+boot
+CFG
+    mkdir -p "$boot/EFI/BOOT"
+    grub-mkstandalone -O x86_64-efi -o "$boot/EFI/BOOT/BOOTX64.EFI" "boot/grub/grub.cfg=$work/grub.cfg"
+    label=gpt type=U
+else
+    version=$(basename "$(readlink -f "$root/boot/vmlinuz")" | sed 's/^vmlinuz-//')
+    dtb=$root/usr/lib/firmware/$version/device-tree
+    cp -r "$root"/usr/lib/linux-firmware-raspi/* "$dtb/overlays" "$boot/"
+    cp "$dtb"/broadcom/*.dtb "$boot/"
+    cp -L "$root/boot/vmlinuz" "$root/boot/initrd.img" "$boot/"
+    echo "console=tty1 $args" > "$boot/cmdline.txt"
+    cat > "$boot/config.txt" <<'CFG'
+arm_64bit=1
+kernel=vmlinuz
+initramfs initrd.img followkernel
+dtoverlay=vc4-kms-v3d
+disable_overscan=1
+CFG
+    # The boot partition holds copies, so take kernel updates by rebuilding.
+    chroot "$root" apt-mark hold linux-image-raspi linux-firmware-raspi
+    label=dos type=c
+fi
+
+# Assemble the disk from files, so no loop device is needed.
+boot_mb=512
+root_mb=$(( $(du -sm "$root" | cut -f1) * 5 / 4 + 512 ))
+truncate -s ${boot_mb}M "$work/boot.img"
+mkfs.vfat -F 32 -n FLIPBOOT "$work/boot.img" >/dev/null
+mcopy -s -i "$work/boot.img" "$boot"/* ::/
+truncate -s ${root_mb}M "$work/root.img"
+# GRUB 2.12 cannot read these two newer ext4 features.
+mkfs.ext4 -q -U "$uuid" -L FLIPFLOP -O '^metadata_csum_seed,^orphan_file' -d "$root" "$work/root.img"
+
+img=$work/disk.img
+truncate -s $((boot_mb + root_mb + 2))M "$img"
+sfdisk -q "$img" <<PART
+label: $label
+start=1MiB, size=${boot_mb}MiB, type=$type
+start=$((boot_mb + 1))MiB, size=${root_mb}MiB, type=L
+PART
+dd if="$work/boot.img" of="$img" bs=1M seek=1 conv=notrunc,sparse status=none
+dd if="$work/root.img" of="$img" bs=1M seek=$((boot_mb + 1)) conv=notrunc,sparse status=none
+mv "$img" "$out/flipflop$lab-$target-$arch.img"
+ls -lsh "$out/flipflop$lab-$target-$arch.img"
+}
+
+main "$@"

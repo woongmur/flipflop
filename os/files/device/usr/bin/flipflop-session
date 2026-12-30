@@ -1,0 +1,16 @@
+#!/bin/bash
+# Shell on tty2. Leaving it returns to the FLIPFLOP screen on tty1.
+export HOME=/home/flip LANG=C.UTF-8 NMAP_PRIVILEGED=1
+cd "$HOME/engagement" || cd "$HOME" || exit 1
+while true; do
+    clear
+    echo "FLIPFLOP 셸"
+    echo "  범위 편집   nano engagement.toml"
+    echo "  진단폰      flipflop phone list"
+    echo "  툴 목록     cat /usr/share/flipflop/tools/*"
+    echo "  Wi-Fi 연결  sudo nmtui"
+    echo "  전원 끄기   sudo poweroff"
+    echo "  화면 복귀   exit"
+    bash -l
+    sudo chvt 1
+done

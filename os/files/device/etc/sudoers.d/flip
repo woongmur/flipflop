@@ -1,0 +1,4 @@
+# sudo asks for the root password, which is the unlock password chosen at build time.
+Defaults:flip rootpw,insults
+flip ALL=(ALL) ALL
+flip ALL=(root) NOPASSWD: /usr/bin/nmtui "", /usr/sbin/poweroff "", /usr/sbin/reboot "", /usr/bin/chvt 1

@@ -1,0 +1,10 @@
+#!/bin/sh
+# First boot: extend the root partition to fill the disk it was written to.
+set -eu
+part=$(findmnt -no SOURCE /)
+name=$(basename "$part")
+disk=$(basename "$(dirname "$(readlink -f "/sys/class/block/$name")")")
+growpart "/dev/$disk" "$(cat "/sys/class/block/$name/partition")" || [ $? -eq 1 ]  # 1: nothing to grow
+resize2fs "$part"
+mkdir -p /var/lib/flipflop
+touch /var/lib/flipflop/grown

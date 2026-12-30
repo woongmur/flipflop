@@ -1,0 +1,4 @@
+# Wi-Fi, 블루투스, SDR, NFC. 무선 장치에 직접 접근하는 기기 (pi, pc)
+hcxtools hcxdumptool reaver pixiewps hostapd iw rfkill
+bluez ubertooth rtl-sdr rtl-433 hackrf multimon-ng
+libnfc-bin mfoc mfcuk pcsc-tools

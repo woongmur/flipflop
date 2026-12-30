@@ -1,0 +1,8 @@
+REM Harmless awareness demo: opens notepad and types a message
+DELAY 1000
+GUI r
+DELAY 300
+STRING notepad
+ENTER
+DELAY 700
+STRING This workstation accepted an unknown USB keyboard.

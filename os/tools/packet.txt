@@ -1,0 +1,3 @@
+# raw 패킷, 스니핑, VPN. 실제 네트워크 카드를 제어하는 기기 (pi, pc)
+masscan arp-scan netdiscover fping hping3 tcpdump tshark
+bettercap dsniff mitmproxy openvpn wireguard-tools macchanger

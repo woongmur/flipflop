@@ -1,0 +1,11 @@
+[Unit]
+Description=Vulnerable training web service
+After=network.target
+
+[Service]
+User=labweb
+ExecStart=/usr/bin/python3 -I /opt/flipflop-lab/web.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

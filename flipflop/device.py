@@ -1,0 +1,208 @@
+"""The handheld: a stack of pages, six keys in, one canvas out.
+
+Front ends only send keys to `press` and show `frame()`, so an SPI LCD with
+GPIO buttons can be added without touching any screen.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import threading
+from pathlib import Path
+from typing import Callable
+
+from . import flipperlink, phone
+from .canvas import Canvas
+from .core import Engagement, Finding, Module, load_modules
+from .pages import Glitch, Home, List, Notice, Page, Running, Text
+from .report import LABEL, save
+from .scope import ScopeError
+
+LAB = Path("/etc/flipflop/lab")  # present on deliberately vulnerable images
+KEYS = ("up", "down", "left", "right", "ok", "back")
+
+
+class Device:
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.modules = load_modules()
+        self.eng: Engagement | None = None
+        self._stamp = None
+        self._lock = threading.RLock()
+        self._home = Home(self._mode, self._menu, lambda: self._stack.append(Glitch()))
+        self._stack: list[Page] = [self._home]
+        self._reload()
+
+    def press(self, key: str) -> None:
+        with self._lock:
+            page = self._stack[-1]
+            if page is self._home:
+                self._reload()
+            if key == "back" or (key == "left" and page is not self._home):
+                if len(self._stack) > 1 and not page.busy:
+                    self._stack.pop()
+            else:
+                page.key(key)
+
+    def frame(self) -> Canvas:
+        with self._lock:
+            canvas = Canvas()
+            self._stack[-1].draw(canvas)
+            return canvas
+
+    def describe(self) -> str:
+        with self._lock:
+            return self._stack[-1].describe()
+
+    @property
+    def busy(self) -> bool:
+        return self._stack[-1].busy
+
+    def _reload(self) -> None:
+        """Pick up edits to engagement.toml whenever the home screen is used."""
+        path = self.root / "engagement.toml"
+        stamp = path.stat().st_mtime_ns if path.exists() else 0
+        if stamp != self._stamp:
+            self._stamp, self._error = stamp, ""
+            try:
+                self.eng = Engagement(self.root)
+            except (ScopeError, ValueError, OSError) as exc:
+                self.eng, self._error = None, str(exc)
+        if self.eng is None:
+            self._home.project, self._home.status = "설정 오류", "메뉴에서 확인"
+            return
+        self._home.project = self.eng.scope.name
+        try:
+            self.eng.scope.require_active()
+            self._home.status = f"승인 D-{(self.eng.scope.end - dt.date.today()).days}"
+        except ScopeError:
+            self._home.status = "승인 필요"
+        if LAB.exists():
+            self._home.status = "LAB 실습 대상"
+
+    def _broken(self) -> bool:
+        if self.eng is None:
+            self._stack.append(Text("설정 오류", [("head", "프로젝트를 열 수 없습니다"), ("body", self._error)]))
+        return self.eng is None
+
+    def _mode(self, state: int) -> None:
+        if self._broken():
+            return
+        side = ("zero", "one")[state]
+        items = [(m.icon, m.name, m.help, lambda m=m: self._targets(m))
+                 for m in self.modules.values() if m.side == side]
+        self._stack.append(List(side.upper(), items))
+
+    def _menu(self) -> None:
+        if not self._broken():
+            self._stack.append(List("메뉴", [
+                ("shield", "승인 범위", "점검이 허용된 대상과 기간", self._scope),
+                ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
+                ("radio", "플리퍼에서 가져오기", "USB로 캡처 파일 복사", self._pull),
+                ("phone", "진단폰", "USB로 연결된 폰 확인", self._phones),
+                ("file", "보고서 만들기", "report.md로 저장", self._report)]))
+
+    def _targets(self, module: Module) -> None:
+        if module.side == "zero":
+            pairs = [(p.name, str(p)) for p in self.eng.capture_files(module)]
+            icon, head = "file", "캡처 파일이 없습니다"
+            hint = f"captures 폴더에 {', '.join(module.suffixes)} 파일을 넣으세요."
+        else:
+            pairs = [(t, t) for t in self.eng.scope.targets]
+            icon, head = "target", "등록된 대상이 없습니다"
+            hint = "engagement.toml의 targets에 대상을 추가하세요."
+        if pairs:
+            page: Page = List(module.name, [(icon, label, "", lambda t=t: self._run(module, t))
+                                            for label, t in pairs], f"{len(pairs)}개")
+        else:
+            page = Notice(module.name, module.icon, head, hint)
+        self._stack.append(page)
+
+    def _run(self, module: Module, target: str) -> None:
+        name = Path(target).name if module.side == "zero" else target
+        running = Running(module.name, name)
+        eng = self.eng
+
+        def work() -> Page:
+            found: list[Finding] = []
+            for finding in eng.run(module, target):
+                found.append(finding)
+                running.found = len(found)
+            return self._results(module.name, found)
+
+        self._background(running, work)
+
+    def _background(self, running: Running, work: Callable[[], Page]) -> None:
+        """Show `running` until `work` returns the page that replaces it."""
+        self._stack.append(running)
+
+        def body():
+            try:
+                page = work()
+            except Exception as exc:  # nothing may take the device down
+                page = Notice(running.title, "alert", "작업이 중단됐습니다", str(exc) or type(exc).__name__)
+            with self._lock:
+                self._stack[self._stack.index(running)] = page
+
+        threading.Thread(target=body, daemon=True).start()
+
+    def _pull(self) -> None:
+        running, eng = Running("플리퍼", "캡처 파일 복사"), self.eng
+
+        def work() -> Page:
+            saved = flipperlink.pull(eng, progress=lambda n: setattr(running, "found", n))
+            return Notice("플리퍼", "file", f"새 파일 {len(saved)}개", "ZERO 모드에서 분석하세요." if saved else "이미 모두 가져왔습니다.")
+
+        self._background(running, work)
+
+    def _phones(self) -> None:
+        def work() -> Page:
+            found = phone.scan()
+            if not found:
+                return Notice("진단폰", "phone", "연결된 폰이 없습니다", "USB로 연결하고 폰 잠금을 푸세요.")
+            return List("진단폰", [("phone", p.model or p.serial, phone.plan(p).summary, lambda p=p: self._phone(p))
+                                for p in found], f"{len(found)}대")
+
+        self._background(Running("진단폰", "USB 장치"), work)
+
+    def _phone(self, p: phone.Phone) -> None:
+        plan, blocked = phone.plan(p), phone.check(self.eng, p)
+        rows = [("head", plan.summary), *(("body", n) for n in plan.notes)]
+        if blocked:
+            rows += [("label", "잠김"), ("body", blocked)]
+        elif plan.step:
+            rows += [("label", "셸에서 실행"), ("body", f"flipflop phone prep {p.serial}")]
+        rows += [("label", "기기"), ("body", f"{p.model} / {p.version}"), ("body", p.serial)]
+        self._stack.append(Text("진단폰", rows, plan.tool))
+
+    def _results(self, title: str, found: list[Finding]) -> Page:
+        if not found:
+            return Notice(title, "shield", "발견 사항이 없습니다", "저장된 결과가 없습니다.")
+        return List(title, [(f.severity, f.title, f.detail, lambda f=f: self._detail(f)) for f in found],
+                    f"발견 {len(found)}건")
+
+    def _detail(self, f: Finding) -> None:
+        target = Path(f.target).name if self.modules[f.module].side == "zero" else f.target
+        rows = [("head", f.title), ("body", f.detail)] if f.detail else [("head", f.title)]
+        rows += [("label", "조치"), ("body", f.fix)] if f.fix else []
+        self._stack.append(Text("상세", rows + [("label", "대상"), ("body", target)], f"위험도 {LABEL[f.severity]}"))
+
+    def _findings(self) -> None:
+        known = [f for f in self.eng.findings() if f.module in self.modules]
+        self._stack.append(self._results("발견 사항", known))
+
+    def _report(self) -> None:
+        try:
+            page = Notice("보고서", "file", "저장했습니다", save(self.eng).name)
+        except (OSError, ValueError) as exc:
+            page = Notice("보고서", "alert", "만들지 못했습니다", str(exc))
+        self._stack.append(page)
+
+    def _scope(self) -> None:
+        s = self.eng.scope
+        allowed = [str(n) for n in s.networks] + sorted(s.hosts)
+        self._stack.append(Text("승인 범위", [
+            ("head", s.name), ("body", f"{s.start} ~ {s.end}"),
+            ("label", "고객사"), ("body", s.client or "미입력"),
+            ("label", "승인 문서"), ("body", s.authorization or "미입력"),
+            ("label", "허용"), *(("body", a) for a in allowed or ["없음"]),
+            ("label", "제외"), *(("body", str(n)) for n in s.exclude or ["없음"])]))

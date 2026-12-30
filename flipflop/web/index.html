@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d9dbd6">
+<title>FLIPFLOP</title>
+<style>
+:root{--lit:__LIT__;--shell:#d9dbd6;--dark:#191b1c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--shell);color:var(--dark);font:600 13px/1 system-ui,sans-serif;touch-action:manipulation;user-select:none}
+main{height:100%;max-width:980px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:space-between;gap:20px}
+.glass{background:var(--dark);border-radius:18px;padding:14px 14px 0}
+canvas{display:block;width:100%;aspect-ratio:16/9;background:var(--lit);border-radius:3px;image-rendering:pixelated}
+.glass p{margin:0;height:34px;display:flex;align-items:center;justify-content:space-between;color:#8d9391}
+#state{color:#ffb4a8}
+.pad{position:relative;flex:1;display:grid;place-items:center;max-height:440px}
+.ring{width:min(68vw,40vh,280px);aspect-ratio:1;border-radius:50%;overflow:hidden;transform:rotate(45deg);display:grid;grid-template:1fr 1fr/1fr 1fr;gap:2px;background:var(--dark);box-shadow:0 0 0 7px var(--dark)}
+button{border:0;padding:0;background:var(--lit);color:inherit;font:inherit;cursor:pointer}
+button:active{filter:brightness(.82)}
+button:focus-visible{outline:3px solid var(--dark);outline-offset:-8px}
+.ring i{display:block;width:15px;height:15px;margin:auto;border:solid var(--dark);border-width:4px 0 0 4px}
+[data-key=up] i{transform:translate(-11px,-11px)}
+[data-key=right] i{transform:translate(11px,-11px) rotate(90deg)}
+[data-key=left] i{transform:translate(-11px,11px) rotate(-90deg)}
+[data-key=down] i{transform:translate(11px,11px) rotate(180deg)}
+.ok{position:absolute;width:min(27vw,16vh,112px);aspect-ratio:1;border-radius:50%;box-shadow:0 0 0 7px var(--dark);font-size:17px}
+.back{position:absolute;right:4px;bottom:0;width:62px;height:62px;border-radius:50%;background:var(--dark);color:#fff}
+.back:focus-visible{outline-color:var(--lit)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (orientation:landscape){
+main{flex-direction:row;align-items:center}
+.glass{flex:0 1 min(62%,130vh)}
+.pad{height:min(100%,360px)}
+.ring{width:min(26vw,62vh,240px)}
+.ok{width:min(10.4vw,25vh,96px)}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="glass"><canvas id="lcd" width="256" height="144" role="img" aria-label="기기 화면"></canvas><p><span>FLIPFLOP</span><span id="state" role="status"></span></p></div>
+<div class="pad">
+<div class="ring">
+<button data-key="up" aria-label="위"><i></i></button><button data-key="right" aria-label="오른쪽"><i></i></button>
+<button data-key="left" aria-label="왼쪽"><i></i></button><button data-key="down" aria-label="아래"><i></i></button>
+</div>
+<button class="ok" data-key="ok">OK</button>
+<button class="back" data-key="back">뒤로</button>
+</div>
+</main>
+<div id="text" class="sr" aria-live="polite"></div>
+<script>
+const token = location.hash.slice(1), $ = id => document.getElementById(id);
+const ctx = $("lcd").getContext("2d"), image = ctx.createImageData(256, 144), out = new Uint32Array(image.data.buffer);
+const colors = __PALETTE__.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
+let last = "", timer, seq = 0;
+async function call(path, method) {
+  clearTimeout(timer);
+  const id = ++seq;
+  let wait = 1000;
+  try {
+    const res = await fetch(path, {method, headers: {"X-Token": token}});
+    if (!res.ok) throw new Error(res.status === 403 ? "터미널에 표시된 전체 주소로 다시 여세요" : "오류 " + res.status);
+    const s = await res.json();
+    if (id !== seq) return;
+    if (s.busy) wait = 100;
+    $("state").textContent = "";
+    draw(s);
+  } catch (e) {
+    if (id !== seq) return;
+    $("state").textContent = e instanceof TypeError ? "연결 끊김" : e.message;
+  }
+  timer = setTimeout(() => call("/api/screen", "GET"), wait);
+}
+function draw(s) {
+  if (s.frame === last) return;
+  last = s.frame;
+  const bytes = atob(s.frame);
+  for (let i = 0; i < out.length; i++) out[i] = colors[bytes.charCodeAt(i >> 2) >> (6 - (i & 3) * 2) & 3];
+  ctx.putImageData(image, 0, 0);
+  if ($("text").textContent !== s.text) $("text").textContent = s.text;
+}
+const press = key => call("/api/key/" + key, "POST");
+document.querySelectorAll("button").forEach(b => b.onclick = () => press(b.dataset.key));
+const keys = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Escape: "back", Backspace: "back"};
+addEventListener("keydown", e => {
+  const key = keys[e.key] || (e.key === "Enter" && e.target === document.body && "ok");
+  if (key) { e.preventDefault(); press(key); }
+});
+call("/api/screen", "GET");
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+[Unit]
+Description=FLIPFLOP screen on tty1
+After=systemd-user-sessions.service systemd-vconsole-setup.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+User=flip
+SupplementaryGroups=video tty plugdev dialout
+AmbientCapabilities=CAP_NET_RAW
+WorkingDirectory=/home/flip
+Environment=LANG=C.UTF-8
+ExecStartPre=/bin/sh -c '[ -e engagement/engagement.toml ] || flipflop -e engagement init'
+ExecStart=/usr/bin/flipflop -e engagement fb
+StandardInput=tty-force
+StandardOutput=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+NoNewPrivileges=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

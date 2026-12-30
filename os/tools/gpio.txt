@@ -1,0 +1,2 @@
+# 핀 헤더 전용 (pi)
+i2c-tools gpiod python3-smbus2 python3-spidev

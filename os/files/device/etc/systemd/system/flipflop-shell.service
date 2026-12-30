@@ -1,0 +1,16 @@
+[Unit]
+Description=Shell on tty2 (kmscon, because the kernel console cannot draw Hangul)
+After=systemd-user-sessions.service dbus.service flipflop-console.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/kmscon --vt=/dev/tty2 --seats=seat0 --no-switchvt --font-name=NanumGothicCoding --font-size=16 --login -- /usr/sbin/runuser -u flip -- /usr/bin/flipflop-session
+UtmpIdentifier=tty2
+TTYPath=/dev/tty2
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

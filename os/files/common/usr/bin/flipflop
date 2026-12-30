@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+# -I keeps files in the current (engagement) folder from shadowing modules.
+import sys
+
+sys.path.insert(0, "/opt/flipflop")
+from flipflop.cli import main
+
+raise SystemExit(main())

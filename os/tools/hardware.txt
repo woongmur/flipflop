@@ -1,0 +1,2 @@
+# UART, JTAG, 플래시, CAN. USB 어댑터 또는 핀 헤더 (pi, pc)
+flashrom openocd avrdude esptool picocom sigrok-cli can-utils

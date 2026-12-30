@@ -1,0 +1,379 @@
+import datetime as dt
+import http.server
+import hashlib
+import json
+import os
+import pty
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import tty
+import unittest
+import urllib.error
+import urllib.request
+import warnings
+from pathlib import Path
+from unittest import mock
+
+from flipflop import flipperlink, phone, report, secret
+from flipflop.core import Engagement, Finding, Target, load_modules
+from flipflop.device import Device
+from flipflop.scope import ScopeError
+from flipflop.canvas import BODY, HEIGHT, WIDTH
+from flipflop.webui import make_server
+
+SAMPLES = Path(__file__).parent.parent / "samples"
+MODS = load_modules()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def eng(self, **over):
+        today = dt.date.today()
+        conf = {"name": '"t"', "authorization": '"A-1"', "start": today, "end": today,
+                "networks": '["127.0.0.0/8"]', "max_connections_per_second": 1000, **over}
+        (self.root / "engagement.toml").write_text("\n".join(f"{k} = {v}" for k, v in conf.items()))
+        return Engagement(self.root)
+
+    def serve(self, tls=None):
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Set-Cookie", "sid=1; HttpOnly")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        class Quiet(http.server.ThreadingHTTPServer):
+            def handle_error(self, *a):
+                pass
+
+        srv = Quiet(("127.0.0.1", 0), H)
+        if tls:
+            srv.socket = tls.wrap_socket(srv.socket, server_side=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_port
+
+    def titles(self, eng, mod, target):
+        return [f.title for f in eng.run(MODS[mod], str(target))]
+
+
+class ScopeTests(Base):
+    def events(self):
+        return [json.loads(x)["event"] for x in (self.root / "audit.jsonl").read_text().splitlines()]
+
+    def test_blocks_before_any_packet(self):
+        yesterday = dt.date.today() - dt.timedelta(days=1)
+        for over in ({"networks": "[]"}, {"exclude": '["127.0.0.1"]'}, {"authorization": '""'},
+                     {"start": yesterday, "end": yesterday}):
+            with self.subTest(over), mock.patch("socket.create_connection") as dial:
+                with self.assertRaises(ScopeError):
+                    self.titles(self.eng(**over), "ports", "127.0.0.1:80")
+                dial.assert_not_called()
+        self.assertIn("blocked", self.events())
+
+    def test_name_resolving_out_of_scope_is_blocked(self):
+        info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.9", 80))]
+        with mock.patch("socket.getaddrinfo", return_value=info), self.assertRaises(ScopeError):
+            self.titles(self.eng(), "ports", "inside.test:80")
+
+    def test_exclude_beats_host_and_mapped_ipv6(self):
+        eng = self.eng(hosts='["a.test"]', exclude='["10.0.0.1"]')
+        for address in ("10.0.0.1", "::ffff:10.0.0.1"):
+            with self.assertRaises(ScopeError):
+                eng.scope.check("a.test", address)
+        eng.scope.check("A.test.", "10.0.0.2")
+
+    def test_init_template_is_valid_and_not_overwritten(self):
+        Engagement.init(self.root)
+        with self.assertRaises(ScopeError):
+            Engagement(self.root).scope.require_active()
+        with self.assertRaises(FileExistsError):
+            Engagement.init(self.root)
+
+    def test_target_parsing(self):
+        self.assertEqual(Target.parse("::1").host, "::1")
+        self.assertEqual(Target.parse("https://a.test/x?y=1").path, "/x?y=1")
+        for bad in ("", "ftp://a", "a:99999", "http://u@a", "a b"):
+            with self.assertRaises(ValueError):
+                Target.parse(bad)
+
+
+class AuditTests(Base):
+    def test_detects_edit(self):
+        eng = self.eng()
+        for i in range(3):
+            eng.audit.write("x", i=i)
+        self.assertEqual(eng.audit.verify()[0], 3)
+        path = self.root / "audit.jsonl"
+        path.write_text(path.read_text().replace('"i": 1', '"i": 9'))
+        with self.assertRaises(ValueError):
+            eng.audit.verify()
+
+
+    def test_two_writers_keep_one_chain(self):
+        a, b = self.eng(), self.eng()
+        for eng in (a, b, a):
+            eng.audit.write("x")
+        self.assertEqual(a.audit.verify()[0], 3)
+
+
+class ModuleTests(Base):
+    def test_offline(self):
+        eng = self.eng()
+        self.assertEqual(self.titles(eng, "subghz", SAMPLES / "gate_static.sub"), ["고정 코드 무선 리모컨"])
+        found = list(eng.run(MODS["nfc"], str(SAMPLES / "badge_classic.nfc")))
+        self.assertIn("섹터 0에서", found[1].detail)
+        self.assertEqual(self.titles(eng, "badusb", SAMPLES / "usb_awareness.txt"), ["스크립트: 알려진 위험 패턴 없음"])
+        bad = self.root / "x.txt"
+        bad.write_text("REM iex\nSTRING powershell -w hidden iex (x)\n")
+        self.assertEqual(len(self.titles(eng, "badusb", bad)), 2)
+        with self.assertRaises(ValueError):
+            self.titles(eng, "nfc", SAMPLES / "gate_static.sub")
+
+    def test_network(self):
+        eng, port = self.eng(), self.serve()
+        self.assertEqual(self.titles(eng, "ports", f"127.0.0.1:{port}"), [f"열린 포트 {port}/tcp"])
+        titles = self.titles(eng, "web", f"http://127.0.0.1:{port}/")
+        self.assertIn("암호화되지 않은 HTTP", titles)
+        self.assertIn("쿠키 속성 누락: sid", titles)
+
+    def test_ping(self):
+        try:
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+        except PermissionError:
+            self.skipTest("ICMP sockets are not allowed here")
+        eng = self.eng(exclude='["127.0.0.2"]')
+        self.assertEqual(self.titles(eng, "ping", "127.0.0.1"), ["ICMP 응답 있음"])
+        titles = self.titles(eng, "ping", "127.0.0.0/30")
+        self.assertIn("살아 있는 호스트 127.0.0.1", titles)
+        self.assertNotIn("살아 있는 호스트 127.0.0.2", titles)
+        with self.assertRaises(ScopeError):
+            self.titles(eng, "ping", "192.0.2.0/30")
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl needed")
+    def test_tls(self):
+        cert, key = self.root / "c.pem", self.root / "k.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=x",
+                        "-keyout", key, "-out", cert, "-days", "2"], check=True, capture_output=True)
+        for legacy in (False, True):
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(cert, key)
+            if legacy:
+                ctx.set_ciphers("DEFAULT:@SECLEVEL=0")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", DeprecationWarning)
+                    ctx.minimum_version = ssl.TLSVersion.TLSv1
+            else:
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            titles = self.titles(self.eng(), "tls", f"127.0.0.1:{self.serve(ctx)}")
+            self.assertIn("인증서 검증 실패", titles)
+            self.assertEqual("TLS 1.0 허용" in titles, legacy)
+
+
+class FrontEndTests(Base):
+    def test_device_flow_and_report(self):
+        (self.root / "captures").mkdir()
+        shutil.copy(SAMPLES / "gate_static.sub", self.root / "captures")
+        self.eng()
+        dev = Device(self.root)
+        for key in ("ok", "up", "ok", "ok"):  # ZERO > Sub-GHz (last) > file
+            dev.press(key)
+        deadline = time.time() + 5
+        while dev.busy and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertIn("고정 코드", dev.describe())
+        dev.press("ok")
+        self.assertIn("조치", dev.describe())
+        self.assertEqual(len(dev.frame().packed()), WIDTH * HEIGHT // 4)
+        self.assertIn("고정 코드", report.build(dev.eng))
+
+    def test_untrusted_text(self):
+        self.assertNotIn("\x1b", Finding("info", "a\x1b[31m\n# b").title)
+        self.assertNotIn("<img", report._md("<img src=x>"))
+        self.assertTrue(all(BODY.width(r) <= 60 for r in BODY.wrap("가나다" * 20 + " a b", 60)))
+
+    def device(self):
+        self.eng()
+        return Device(self.root)
+
+    def test_broken_scope_is_shown_then_reloaded(self):
+        (self.root / "engagement.toml").write_text("name = ")
+        dev = Device(self.root)
+        dev.press("ok")
+        self.assertIn("설정 오류", dev.describe())
+        dev.press("back")
+        self.eng()
+        dev.press("ok")
+        self.assertIn("ZERO", dev.describe())
+
+    def test_web_requires_token(self):
+        srv, url = make_server(self.device(), 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base, token = url.split("/#")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(base + "/api/screen")
+        self.assertEqual(err.exception.code, 403)
+        err.exception.close()
+        req = urllib.request.Request(base + "/api/key/down", method="POST", headers={"X-Token": token})
+        with urllib.request.urlopen(req) as res:
+            self.assertIn("승인 범위", json.load(res)["text"])
+
+    def test_oscillation_easter_egg(self):
+        dev = self.device()
+        for _ in range(4):
+            dev.press("right")
+            dev.press("left")
+        self.assertIn("발진", dev.describe())
+
+
+class PhoneTests(Base):
+    PROPS = ("[ro.product.manufacturer]: [Google]\n[ro.product.model]: [Pixel 7]\n[ro.build.version.release]: [14]\n"
+             "[ro.build.fingerprint]: [fp/1]\n[ro.product.first_api_level]: [33]\n[sys.oem_unlock_allowed]: [1]\n"
+             "[ro.boot.flash.locked]: [%s]\n")
+
+    def bench(self, locked, answers, passwords=(), devices='["SER123"]'):
+        """A fake phone on USB; returns the workshop and every command it was sent."""
+        eng, calls = self.eng(devices=devices), []
+        patched = self.root / "remote"
+
+        def fake(*args, timeout=0):
+            calls.append(" ".join(args))
+            line = calls[-1]
+            if "getprop" in line:
+                return self.PROPS % ("1" if locked else "0")
+            if " pull " in line:
+                Path(args[-1]).write_bytes(b"ANDROID!patched")
+            return {"adb devices": "List of devices attached\nSER123\tdevice",
+                    "fastboot devices": "SER123\tfastboot" if any("reboot bootloader" in c for c in calls) else "",
+                    "fastboot -s SER123 getvar unlocked": "unlocked: yes",
+                    "fastboot -s SER123 getvar has-slot:init_boot": "has-slot:init_boot: yes"}.get(
+                line, "/sdcard/Download/magisk_patched-1.img" if "ls -t" in line and patched.exists() else "")
+
+        self.enterContext(mock.patch.object(phone, "sh", fake))
+        self.enterContext(mock.patch.object(phone.shutil, "which", lambda t: t if t in ("adb", "fastboot") else None))
+        self.enterContext(mock.patch.object(phone.time, "sleep"))
+        self.enterContext(mock.patch.object(secret, "PATH", self.root / "unlock.json"))
+        ask, hidden = iter(answers), iter(passwords)
+        shop = phone.Workshop(eng, "SER123", lambda _: next(ask), lambda _: next(hidden), lambda _: None)
+        return shop, calls
+
+    def changed(self, calls):
+        return [c for c in calls if any(w in c for w in ("flash", "reboot bootloader", "install", "push"))]
+
+    def test_unlock_needs_password_and_serial(self):
+        good = "correct horse"
+        cases = [(None, [good], ["SER123"], False), (good, ["a", "b", "c"], ["SER123"], False),
+                 (good, [good], ["yes"], False), (good, ["bad", good], ["SER123"], True)]
+        for stored, typed, answers, allowed in cases:
+            with self.subTest(stored=stored, typed=typed, answers=answers):
+                shop, calls = self.bench(True, answers, typed)
+                secret.PATH.unlink(missing_ok=True)
+                if stored:
+                    secret.store(stored)
+                    self.assertNotIn(stored, secret.PATH.read_text())
+                if allowed:
+                    shop.prep()
+                    self.assertIn("fastboot -s SER123 flashing unlock", calls)
+                else:
+                    with self.assertRaises(phone.PhoneError):
+                        shop.prep()
+                    self.assertEqual(self.changed(calls), [])
+        with self.assertRaises(ValueError):
+            secret.store("short")
+
+    def test_unregistered_phone_is_never_touched(self):
+        shop, calls = self.bench(True, [], devices="[]")
+        with self.assertRaises(ScopeError):
+            shop.prep()
+        self.assertEqual(calls, [])
+
+    def test_magisk_two_step_flash(self):
+        shop, calls = self.bench(False, ["SER123", "SER123"])
+        with self.assertRaises(phone.PhoneError):  # no stock image yet
+            shop.prep()
+        shop.dir.mkdir(parents=True)
+        (shop.dir / "init_boot.img").write_bytes(b"ANDROID!stock")
+        (shop.files / "Magisk.apk").write_bytes(b"apk")
+        shop.prep()
+        self.assertTrue(any("install -r" in c for c in calls))
+        self.assertFalse(any(" flash " in c for c in calls))
+        (self.root / "remote").touch()
+        shop.prep()
+        self.assertIn(f"fastboot -s SER123 flash init_boot {shop.dir / 'patched.img'}", calls)
+        self.assertEqual(calls[-1], "fastboot -s SER123 reboot")
+
+    def test_ios_tool_choice(self):
+        for chip, version, tool in (("t8015", "16.7.10", "palera1n"), ("t8010", "15.0", "palera1n"),
+                                    ("t8010", "14.8", "checkra1n"), ("t8020", "18.7.1", "Dopamine"),
+                                    ("t8030", "26.0.1", "Dopamine"), ("t8030", "26.1", "-"),
+                                    ("t8110", "17.3.1", "Dopamine"), ("t8110", "18.0", "-"), ("t9999", "17.0", "-")):
+            got = phone.plan(phone.Phone("u", "ios", "ready", "", version, {"chip": chip}))
+            self.assertEqual(got.tool, tool, (chip, version))
+
+
+class FlipperTests(Base):
+    FILES = {"/ext/subghz/my gate.sub": (SAMPLES / "gate_static.sub").read_bytes(),
+             "/ext/nfc/a/badge.nfc": b"Filetype: x\r\n>: tricky\n", "/ext/nfc/assets/keys.nfc": b"db",
+             "/ext/lfrfid/readme.md": b"no"}
+
+    def fake_flipper(self, fd):
+        def reply(line):
+            verb, path = re.fullmatch(r'storage (\w+) "(.+)"', line).groups()
+            if verb == "tree":
+                rows = [f"\t[F] {p} {len(d)}b\r\n" for p, d in self.FILES.items() if p.startswith(path + "/")]
+                return "".join(rows or ["Storage error: file/dir not exist\r\n"]).encode()
+            data = self.FILES[path]
+            return b"Size: %d\r\n%s\r\n" % (len(data), data) if verb == "read" else hashlib.md5(data).hexdigest().encode() + b"\r\n"
+
+        line = b""
+        os.write(fd, b"Welcome\r\n>: ")
+        while True:
+            try:
+                char = os.read(fd, 1)
+            except OSError:
+                return
+            if char == b"\r":
+                os.write(fd, line + b"\r\n" + (reply(line.decode()) if line else b"") + b"\r\n>: ")
+                line = b""
+            else:
+                line += char
+
+    def test_pull(self):
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        self.addCleanup(os.close, slave)
+        threading.Thread(target=self.fake_flipper, args=(master,), daemon=True).start()
+        eng, port = self.eng(), Path(os.ttyname(slave))
+        self.assertEqual({p.name for p in flipperlink.pull(eng, port)}, {"my gate.sub", "badge.nfc"})
+        self.assertEqual((eng.captures / "badge.nfc").read_bytes(), self.FILES["/ext/nfc/a/badge.nfc"])
+        (eng.captures / "badge.nfc").write_bytes(b"mine")
+        self.assertEqual([p.name for p in flipperlink.pull(eng, port)], ["badge-1.nfc"])
+        self.assertEqual((eng.captures / "badge.nfc").read_bytes(), b"mine")
+
+    def test_new_file_types(self):
+        eng = self.eng()
+        for mod, name, body, title in (
+                ("lfrfid", "a.rfid", "Filetype: Flipper RFID key\nKey type: EM4100\nData: 01", "125 kHz 출입카드 사용"),
+                ("ibutton", "a.ibtn", "Filetype: Flipper iButton key\nProtocol: DS1990\n", "iButton 접촉식 키 사용"),
+                ("infrared", "a.ir", "Filetype: IR signals file\nname: Power\n", "인증 없는 적외선 제어")):
+            (self.root / name).write_text(body)
+            self.assertEqual(self.titles(eng, mod, self.root / name), [title])
+
+
+if __name__ == "__main__":
+    unittest.main()
