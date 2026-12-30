@@ -34,16 +34,22 @@ class Framebuffer:
         self.bytes = bpp // 8
         self.stride = struct.unpack_from("I", fix, 48)[0]
         self.map = mmap.mmap(self.fd, self.stride * self.height)
-        channels = [struct.unpack_from("II", self.var, 32 + 12 * i) for i in range(3)]
-        self.colors = []
-        for color in PALETTE:
-            value = 0
-            for i, (offset, length) in enumerate(channels):
-                value |= int(color[1 + 2 * i:3 + 2 * i], 16) >> (8 - length) << offset
-            self.colors.append(value.to_bytes(self.bytes, "little"))
+        self.channels = [struct.unpack_from("II", self.var, 32 + 12 * i) for i in range(3)]
+        self.palette = ()
+        self.set_palette(PALETTE)
         self.scale = min(self.width // WIDTH, self.height // HEIGHT)
         if not self.scale:
             raise OSError(f"화면이 {WIDTH}x{HEIGHT}보다 작습니다")
+
+    def set_palette(self, palette) -> None:
+        """Rebuild the level→pixel table when a page uses its own colors."""
+        self.colors = []
+        for color in palette:
+            value = 0
+            for i, (offset, length) in enumerate(self.channels):
+                value |= int(color[1 + 2 * i:3 + 2 * i], 16) >> (8 - length) << offset
+            self.colors.append(value.to_bytes(self.bytes, "little"))
+        self.palette = tuple(palette)
 
     def activate(self) -> None:
         """Take the display back after another console used it."""
@@ -78,7 +84,11 @@ def run(device: Device) -> None:
             if _active_vt() != mine:
                 shown = None
             else:
-                pixels = bytes(device.frame().pixels)
+                canvas = device.frame()
+                pixels = bytes(canvas.pixels)
+                if canvas.palette != screen.palette:
+                    screen.set_palette(canvas.palette)
+                    shown = None
                 if shown is None:
                     fcntl.ioctl(0, KDSETMODE, KD_GRAPHICS)
                     screen.activate()

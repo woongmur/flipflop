@@ -54,7 +54,8 @@ main{flex-direction:row;align-items:center}
 <script>
 const token = location.hash.slice(1), $ = id => document.getElementById(id);
 const ctx = $("lcd").getContext("2d"), image = ctx.createImageData(256, 144), out = new Uint32Array(image.data.buffer);
-const colors = __PALETTE__.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
+const toLut = p => p.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
+let colors = toLut(__PALETTE__), paletteKey = "";
 let last = "", timer, seq = 0;
 async function call(path, method) {
   clearTimeout(timer);
@@ -75,6 +76,8 @@ async function call(path, method) {
   timer = setTimeout(() => call("/api/screen", "GET"), wait);
 }
 function draw(s) {
+  const key = s.palette ? s.palette.join() : "";
+  if (key && key !== paletteKey) { colors = toLut(s.palette); paletteKey = key; last = ""; }
   if (s.frame === last) return;
   last = s.frame;
   const bytes = atob(s.frame);

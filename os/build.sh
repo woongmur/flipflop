@@ -66,7 +66,7 @@ trap "clean_up '$work'" EXIT
 root=$work/root
 
 [ -z "$bundle" ] || python3 -m pip --version >/dev/null || { echo "호스트에 python3-pip이 필요합니다" >&2; exit 1; }
-pkgs=python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client
+pkgs=apt,ubuntu-keyring,python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client
 if [ $target != mobile ]; then
     pkgs+=,$kernel,initramfs-tools,zstd,systemd-sysv,dbus,libpam-systemd,systemd-timesyncd,udev,kmod
     pkgs+=,sudo,network-manager,wpasupplicant,kbd,kmscon,libgl1-mesa-dri,fonts-nanum-coding,cloud-guest-utils,fdisk
@@ -116,7 +116,7 @@ if [ $target = mobile ]; then
 fi
 
 cp -r --no-preserve=ownership "$here/files/device/." "$root/"
-chroot "$root" usermod -aG plugdev,dialout flip
+chroot "$root" usermod -aG plugdev,dialout,systemd-journal flip
 if [ -n "$bundle" ]; then
     python3 -m pip download -q --only-binary :all: --python-version 3.12 -d "$root/tmp/wheels" $pip
     chroot "$root" /usr/lib/flipflop/install-tools --setup
@@ -204,4 +204,4 @@ mv "$img" "$out/flipflop$lab$bundle-$target-$arch.img"
 ls -lsh "$out/flipflop$lab$bundle-$target-$arch.img"
 }
 
-main "$@"
+main "$@"; exit
