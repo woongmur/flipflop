@@ -299,22 +299,6 @@ class FrontEndTests(Base):
         with urllib.request.urlopen(req) as res:
             self.assertIn("승인 범위", json.load(res)["text"])
 
-    def test_pwa_assets_served_without_token(self):
-        srv, url = make_server(self.device(), 0, token="FIXED")
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
-        base = url.split("/#")[0]
-        self.assertTrue(url.endswith("#FIXED"))  # a persistent token keeps the app URL stable
-        for path, kind in (("/manifest.webmanifest", "application/manifest+json"),
-                           ("/sw.js", "text/javascript"), ("/icon-192.png", "image/png")):
-            with urllib.request.urlopen(base + path) as res:
-                self.assertEqual(res.status, 200)
-                self.assertEqual(res.headers.get("Content-Type"), kind)
-                body = res.read()
-            if path.endswith(".webmanifest"):
-                self.assertEqual(json.loads(body)["name"], "FLIPFLOP")
-
     def test_oscillation_easter_egg(self):
         dev = self.device()
         for _ in range(4):

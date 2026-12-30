@@ -9,22 +9,12 @@ from pathlib import Path
 from .device import KEYS, Device
 from .theme import PALETTE
 
-WEB = Path(__file__).parent / "web"
-PAGE = WEB / "index.html"
-# Static files the installable web app needs, served without a token so the
-# browser can fetch the manifest, icons and service worker before sign-in.
-STATIC = {
-    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
-    "/sw.js": ("sw.js", "text/javascript"),
-    "/icon-192.png": ("icon-192.png", "image/png"),
-    "/icon-512.png": ("icon-512.png", "image/png"),
-}
+PAGE = Path(__file__).parent / "web" / "index.html"
 
 
-def make_server(device: Device, port: int, token: str | None = None) -> tuple[ThreadingHTTPServer, str]:
-    token = token or secrets.token_urlsafe(24)
+def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
+    token = secrets.token_urlsafe(24)
     page = PAGE.read_text(encoding="utf-8").replace("__PALETTE__", json.dumps(PALETTE)).replace("__LIT__", PALETTE[0]).encode()
-    static = {path: ((WEB / name).read_bytes(), kind) for path, (name, kind) in STATIC.items()}
 
     def screen() -> bytes:
         canvas = device.frame()
@@ -41,8 +31,7 @@ def make_server(device: Device, port: int, token: str | None = None) -> tuple[Th
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                             "connect-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; "
-                             "frame-ancestors 'none'")
+                             "connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -53,9 +42,6 @@ def make_server(device: Device, port: int, token: str | None = None) -> tuple[Th
         def do_GET(self):
             if self.path == "/":
                 self._send(200, page, "text/html; charset=utf-8")
-            elif self.path in static:
-                body, kind = static[self.path]
-                self._send(200, body, kind)
             elif self.path != "/api/screen":
                 self._send(404)
             elif not self._allowed():
