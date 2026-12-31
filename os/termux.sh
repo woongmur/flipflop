@@ -67,7 +67,13 @@ done
         echo "먼저 'bash termux.sh --root stop' 을 실행한 뒤 다시 시도하세요(폰 /dev 보호)." >&2
         exit 1
     fi
-    rm -rf "$base"
+    # --root로 설치하면 chroot 안에서 root가 만든 파일(0700 samba/private 등)이 남아,
+    # 일반 사용자의 rm은 Permission denied가 난다. 마운트가 없음을 확인했으니 root로 지운다.
+    if [ -n "$use_root" ]; then
+        su -c "rm -rf $(q "$base")" || { echo "옛 설치 삭제 실패(권한). 'su' 가 되는지 확인하세요." >&2; exit 1; }
+    else
+        rm -rf "$base"
+    fi
     echo "옛 설치를 안전하게 제거했습니다(데이터 $data 는 유지). 새 이미지를 설치합니다…"
     set -- "$2"
 fi
@@ -77,6 +83,7 @@ command -v proot >/dev/null || pkg install -y proot tar xz-utils
 # --- install: extract the rootfs (always via proot; works without root) ---
 if [ $# -gt 0 ] && [ "$1" != shell ]; then
     [ ! -e "$base" ] || { echo "이미 설치됨. 새 버전으로 바꾸려면: bash termux.sh ${use_root:+--root }reinstall $1" >&2; exit 1; }
+    rm -rf "$base.part" 2>/dev/null   # clean any leftover from an interrupted extract (proot-owned)
     mkdir -p "$base.part"
     # Android forbids hard links, so proot turns them into symlinks.
     proot --link2symlink -0 tar -C "$base.part" -xJf "$1"
