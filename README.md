@@ -85,6 +85,14 @@ bash termux.sh flipflop-mobile-arm64.tar.xz   # 설치 후 실행
 bash termux.sh shell                          # 툴 셸
 ```
 
+기본은 **proot(루트 불필요)**라 안드로이드가 raw 소켓·모니터 모드를 막습니다. **루팅폰**이면 `--root`를 붙여 **진짜 chroot**로 돌리면 더 빠르고, raw 소켓(`nmap -sS`, `tcpdump`)과 OTG Wi-Fi 어댑터로 모니터 모드·인젝션까지 열립니다.
+
+```sh
+bash termux.sh --root          # chroot로 실행 (루팅폰)
+bash termux.sh --root shell    # chroot 셸
+bash termux.sh --root stop     # chroot bind 마운트 해제
+```
+
 ## Flipper Zero 연결
 
 USB로 꽂고 메뉴의 **플리퍼에서 가져오기** 또는 `flipflop pull`을 실행하면 SD 카드의 캡처를 `captures/`로 복사합니다.
