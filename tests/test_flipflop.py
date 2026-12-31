@@ -443,7 +443,7 @@ class FrontEndTests(Base):
         err.exception.close()
         req = urllib.request.Request(base + "/api/key/down", method="POST", headers={"X-Token": token})
         with urllib.request.urlopen(req) as res:
-            self.assertIn("라이브 정찰", json.load(res)["text"])
+            self.assertIn("정찰", json.load(res)["text"])
 
     def test_web_typing_to_shell(self):
         self.eng()
@@ -465,9 +465,8 @@ class FrontEndTests(Base):
                 return json.load(res)
 
         self.assertFalse(get()["typing"])                   # home: no typing
-        post("/api/key/down")                               # -> menu (pos 0: 라이브 정찰)
-        for _ in range(3):                                  # -> 셸 (pos 3)
-            post("/api/key/down")
+        post("/api/key/down")                               # -> menu grid (pos 0: 정찰)
+        post("/api/key/down")                               # grid: down moves a whole row -> 셸 (pos 3)
         self.assertTrue(post("/api/key/ok")["typing"])      # shell: typing on
         bare = urllib.request.Request(base + "/api/text", method="POST", data=b"x")
         with self.assertRaises(urllib.error.HTTPError) as err:

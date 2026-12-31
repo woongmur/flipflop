@@ -16,6 +16,15 @@ ARROWS = {"left": [0x0800, 0x1800, 0x3800, 0x7800, 0x3800, 0x1800, 0x0800],
 LEVELS = {"high": 3, "medium": 2, "low": 1, "info": 0}
 
 
+def icon_scaled(c: Canvas, x: int, y: int, rows, level: int = INK, scale: int = 2) -> None:
+    """Draw a 15x15 icon bitmap enlarged `scale`x (each set bit becomes a block)."""
+    for i, bits in enumerate(rows):
+        yy = y + i * scale
+        for col in range(15):
+            if bits & (0x8000 >> col):
+                c.box(x + col * scale, yy, scale, scale, level)
+
+
 def title_bar(c: Canvas, title: str, right: str = "") -> None:
     c.box(0, 0, WIDTH, BAR)
     c.text(6, 0, BOLD.fit(title, 170), BOLD, PAPER)
@@ -146,6 +155,65 @@ class List(Page):
     def describe(self):
         _, label, note, _ = self.items[self.pos]
         return f"{self.title} {self.right}. {self.pos + 1}/{len(self.items)} {label}. {note}"
+
+
+class Grid(Page):
+    """Icon-tile launcher, M5shark style. items: (icon, label, note, action).
+    Arrows move the selection, OK opens it, back (or left at the first column)
+    leaves. It owns every key, so the device routes them all here."""
+    capture_keys = True
+    COLS, VIS = 3, 2
+
+    def __init__(self, title: str, items: list[tuple], on_back: Callable[[], None], right: str = ""):
+        self.title, self.items, self.on_back, self.right = title, items, on_back, right
+        self.pos = 0
+
+    def key(self, key):
+        n, col = len(self.items), self.pos % self.COLS
+        if key == "back":
+            self.on_back()
+        elif key == "ok":
+            self.items[self.pos][3]()
+        elif key == "left":
+            self.on_back() if col == 0 else setattr(self, "pos", self.pos - 1)
+        elif key == "right":
+            self.pos = min(self.pos + 1, n - 1)
+        elif key == "up":
+            self.pos = max(self.pos - self.COLS, 0)
+        elif key == "down":
+            self.pos = min(self.pos + self.COLS, n - 1)
+
+    def draw(self, c):
+        title_bar(c, self.title, self.right)
+        n = len(self.items)
+        rows_total = (n + self.COLS - 1) // self.COLS
+        cur_row = self.pos // self.COLS
+        first = min(max(0, cur_row - self.VIS + 1), max(0, rows_total - self.VIS))
+        cell_w = (WIDTH - 6) // self.COLS
+        top = BAR + 3
+        cell_h = (HEIGHT - top - 3) // self.VIS
+        for idx in range(first * self.COLS, min(n, (first + self.VIS) * self.COLS)):
+            r, col = divmod(idx, self.COLS)
+            icon, label = self.items[idx][0], self.items[idx][1]
+            x = 3 + col * cell_w + 3
+            y = top + (r - first) * cell_h + 2
+            w, h = cell_w - 6, cell_h - 5
+            on = idx == self.pos
+            if on:
+                c.rbox(x, y, w, h, 7)
+            else:
+                c.rbox(x, y, w, h, 7, MID)
+                c.rbox(x + 1, y + 1, w - 2, h - 2, 6, PAPER)
+            fg = PAPER if on else INK
+            icon_scaled(c, x + (w - 30) // 2, y + 8, ICONS[icon], fg)
+            lab = SMALL.fit(label, w - 4)
+            c.text(x + (w - SMALL.width(lab)) // 2, y + h - 14, lab, SMALL, fg)
+        if rows_total > self.VIS:
+            scrollbar(c, top, HEIGHT - 3, first, self.VIS, rows_total)
+
+    def describe(self):
+        label = self.items[self.pos][1]
+        return f"{self.title} {self.right}. {self.pos + 1}/{len(self.items)} {label}"
 
 
 class Text(Page):

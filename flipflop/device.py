@@ -17,7 +17,7 @@ from typing import Callable
 from . import flipperlink, phone
 from .canvas import Canvas
 from .core import Engagement, Finding, Module, Target, load_modules
-from .pages import Entry, Glitch, Home, List, Notice, Page, Running, Text
+from .pages import Entry, Glitch, Grid, Home, List, Notice, Page, Running, Text
 from .prep import Prep
 from .report import LABEL, save
 from .shell import Shell, run_command
@@ -175,16 +175,17 @@ class Device:
 
     def _menu(self) -> None:
         if not self._broken():
-            self._stack.append(List("메뉴", [
-                ("target", "라이브 정찰", "켜면 바로 연결된 네트워크를 훑어 호스트 찾기", self._recon),
-                ("radio", "주변 와이파이", "둘레의 AP 실시간 스캔 (PC·파이)", self._wifi),
-                ("card", "라이브 NFC", "USB 리더로 태그를 직접 탭해서 읽기 (PC·파이)", self._nfc),
+            self._stack.append(Grid("메뉴", [
+                ("target", "정찰", "켜면 바로 연결된 네트워크를 훑어 호스트 찾기", self._recon),
+                ("radio", "와이파이", "둘레의 AP 실시간 스캔 (PC·파이)", self._wifi),
+                ("card", "NFC", "USB 리더로 태그를 직접 탭해서 읽기 (PC·파이)", self._nfc),
                 ("ports", "셸", "기기에서 바로 명령 실행 (루트면 더 강력)", self._shell),
                 ("shield", "승인 범위", "화면에서 대상·기간 설정 (비우면 자유 모드)", self._scope),
                 ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
-                ("radio", "플리퍼에서 가져오기", "USB로 캡처 파일 복사", self._pull),
+                ("usb", "플리퍼", "USB로 캡처 파일 복사", self._pull),
                 ("phone", "진단폰", "USB로 연결된 폰 확인", self._phones),
-                ("file", "보고서 만들기", "report.md로 저장", self._report)]))
+                ("file", "보고서", "report.md로 저장", self._report)],
+                self._stack.pop))
 
     def _recon(self) -> None:
         if self._broken():
