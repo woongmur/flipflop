@@ -71,6 +71,16 @@ def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
         def log_message(self, *args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # A previous FLIPFLOP may still hold the port; take the next free one, and
+    # fall back to an ephemeral port, instead of crashing with "Address in use".
+    server = None
+    for cand in [port, *range(port + 1, port + 10), 0]:
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", cand), Handler)
+            break
+        except OSError:
+            continue
+    if server is None:
+        raise OSError("빈 포트를 찾지 못했습니다")
     # The token sits in the fragment, which browsers never send to a server.
     return server, f"http://127.0.0.1:{server.server_port}/#{token}"

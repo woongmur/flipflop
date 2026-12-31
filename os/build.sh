@@ -79,7 +79,12 @@ fi
 # Desktop environment for the PC image: a windowed Kali-style session.
 [ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1
 [ -z "$lab" ] || tools= pip=      # a target does not need an attacker's tools
-for list in ${bundle:+$tools}; do
+# Bake the tool lists into the image at build time for --bundle and for mobile.
+# mmdebstrap installs and configures them under qemu with a proper dpkg
+# environment, so the phone never runs the fragile first-boot apt install inside
+# proot/chroot (where ucf/libibverbs1 maintainer scripts fail).
+bake=''; { [ -n "$bundle" ] || [ "$target" = mobile ]; } && bake=1
+for list in ${bake:+$tools}; do
     pkgs+=,$(grep -v '^#' "$here/tools/$list.txt" | xargs | tr ' ' ,)
 done
 
@@ -115,6 +120,12 @@ if [ $target = mobile ]; then
     # Android has no resolv.conf to share. Edit this for internal DNS.
     rm -f "$root/etc/resolv.conf"
     echo 'nameserver 1.1.1.1' > "$root/etc/resolv.conf"
+    # The tools above are already installed and configured by mmdebstrap. Mark the
+    # first-boot installer's state so it does not reinstall them in proot/chroot on
+    # the phone (which is where the maintainer scripts were failing).
+    install -d "$root/var/lib/flipflop/tools"
+    for list in $tools; do touch "$root/var/lib/flipflop/tools/$list"; done
+    touch "$root/var/lib/flipflop/tools/done"
     XZ_OPT=-T0 tar -C "$root" --numeric-owner --exclude='./dev/*' -cJf "$work/rootfs.tar.xz" .
     mv "$work/rootfs.tar.xz" "$out/flipflop-mobile-arm64.tar.xz"
     ls -lh "$out/flipflop-mobile-arm64.tar.xz"
