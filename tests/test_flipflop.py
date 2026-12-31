@@ -23,6 +23,7 @@ from unittest import mock
 from flipflop import flipperlink, phone, prep, report, secret
 from flipflop.core import Engagement, Finding, Target, load_modules
 from flipflop.device import Device
+from flipflop.pages import Entry
 from flipflop.scope import ScopeError
 from flipflop.canvas import BODY, HEIGHT, WIDTH
 from flipflop.webui import make_server
@@ -136,6 +137,44 @@ class ReconTests(Base):
             with self.assertRaises(OSError) as err:
                 self.eng().sweep()
         self.assertIn("ICMP", str(err.exception))       # a message the UI can show, not a crash
+
+    def test_recon_chooser_and_manual_entry(self):
+        self.eng()
+        dev = Device(self.root)
+        dev.press("down")                                # home -> menu
+        dev.press("ok")                                  # 라이브 정찰 -> chooser
+        chooser = dev._stack[-1]
+        self.assertEqual([i[1] for i in chooser.items],
+                         ["지금 네트워크 스캔", "승인 대역 전체", "IP 직접 입력"])
+        chooser.pos = 2
+        dev.press("ok")                                  # -> Entry keyboard
+        entry = dev._stack[-1]
+        self.assertIsInstance(entry, Entry)
+        entry.text = "bad host!!"                         # a malformed target
+        entry._press("OK")
+        self.assertEqual(type(dev._stack[-1]).__name__, "Notice")   # refused, not a crash
+
+    def test_manual_entry_opens_one_modules(self):
+        got = []
+        entry = Entry("t", "p", got.append, lambda: got.append("cancel"))
+        for ch in "10.0.0.5":
+            entry._press(ch)
+        entry._press("OK")
+        self.assertEqual(got, ["10.0.0.5"])
+        entry.key("back")                                # back cancels
+        self.assertEqual(got[-1], "cancel")
+
+    def test_local_scan_refuses_out_of_scope(self):
+        self.eng(networks='["10.9.9.0/24"]')
+        dev = Device(self.root)
+        with mock.patch("flipflop.device._local_ipv4", return_value="192.168.50.10"):
+            dev.press("down")
+            dev.press("ok")                              # chooser
+            dev._stack[-1].pos = 0                        # 지금 네트워크 스캔
+            dev.press("ok")
+        notice = dev._stack[-1]
+        self.assertEqual(type(notice).__name__, "Notice")
+        self.assertIn("승인 범위 밖", notice.head)
 
 
 class AuditTests(Base):

@@ -6,6 +6,7 @@ from typing import Callable
 
 from .canvas import BODY, BOLD, HEIGHT, INK, LIGHT, MID, PAPER, SMALL, WIDTH, Canvas
 from .icons import ICONS
+from .prep import KEY_ROWS      # the same on-screen keyboard used for passwords
 
 BAR = 15                    # title bar height
 FOOT = HEIGHT - 15          # softkey area
@@ -204,6 +205,72 @@ class Notice(Page):
 
     def describe(self):
         return f"{self.title}. {self.head}. {self.body}"
+
+
+class Entry(Page):
+    """On-screen keyboard text entry. Arrows move the cursor, OK presses the key
+    under it; the "OK" key submits and back cancels. It only knows strings, so it
+    is reused for the authorized-IP box and, later, the shell prompt."""
+    capture_keys = True
+
+    def __init__(self, title: str, prompt: str, on_submit: Callable[[str], None],
+                 on_cancel: Callable[[], None], text: str = ""):
+        self.title, self.prompt = title, prompt
+        self.on_submit, self.on_cancel = on_submit, on_cancel
+        self.text, self.layout, self.sel = text, "abc", (0, 0)
+
+    def key(self, key):
+        if key == "back":
+            self.on_cancel()
+            return
+        rows = KEY_ROWS[self.layout]
+        r, col = self.sel
+        if key in ("up", "down"):
+            r = (r + (1 if key == "down" else -1)) % len(rows)
+            col = min(col, len(rows[r]) - 1)
+        elif key in ("left", "right"):
+            col = (col + (1 if key == "right" else -1)) % len(rows[r])
+        else:
+            self._press(rows[r][col])
+        self.sel = (r, col)
+
+    def _press(self, token):
+        if token == "OK":
+            self.on_submit(self.text.strip())
+        elif token == "DEL":
+            self.text = self.text[:-1]
+        elif token == "Aa":
+            self.layout = "ABC" if self.layout == "abc" else "abc"
+        elif token in ("#", "abc"):
+            self.layout = token if token == "#" else "abc"
+        elif token == "SPC":
+            self.text += " "
+        elif len(self.text) < 128:
+            self.text += token
+
+    def draw(self, c):
+        title_bar(c, self.title, "")
+        c.text(6, 22, SMALL.fit(self.prompt, WIDTH - 12), SMALL, MID)
+        c.rbox(6, 32, WIDTH - 12, 16, 3, LIGHT)
+        c.text(10, 36, BODY.fit(self.text or "입력하세요", WIDTH - 20), BODY, INK if self.text else MID)
+        rows = KEY_ROWS[self.layout]
+        top = HEIGHT - 58
+        c.box(0, top - 4, WIDTH, HEIGHT - top + 4, PAPER)
+        c.box(0, top - 4, WIDTH, 1, MID)
+        for ri, row in enumerate(rows):
+            n = len(row)
+            cw = WIDTH // (n + 1)
+            x0 = (WIDTH - cw * n) // 2
+            for col, token in enumerate(row):
+                x, y = x0 + col * cw, top + ri * 12
+                hit = (ri, col) == self.sel
+                if hit:
+                    c.rbox(x + 1, y - 1, cw - 2, 12, 3, INK)
+                c.text(x + (cw - BOLD.width(token)) // 2, y, token, BOLD, PAPER if hit else INK)
+
+    def describe(self):
+        r, col = self.sel
+        return f"{self.title}. 입력: {self.text or '비어 있음'}. 선택 {KEY_ROWS[self.layout][r][col]}"
 
 
 class Running(Page):

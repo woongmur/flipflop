@@ -6,6 +6,8 @@ GPIO buttons can be added without touching any screen.
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
+import socket
 import subprocess
 import threading
 import time
@@ -14,8 +16,8 @@ from typing import Callable
 
 from . import flipperlink, phone
 from .canvas import Canvas
-from .core import Engagement, Finding, Module, load_modules
-from .pages import Glitch, Home, List, Notice, Page, Running, Text
+from .core import Engagement, Finding, Module, Target, load_modules
+from .pages import Entry, Glitch, Home, List, Notice, Page, Running, Text
 from .prep import Prep
 from .report import LABEL, save
 from .scope import ScopeError
@@ -23,6 +25,18 @@ from .scope import ScopeError
 LAB = Path("/etc/flipflop/lab")  # present on deliberately vulnerable images
 TOOLS = Path("/run/flipflop-tools")  # progress of the first-boot download
 KEYS = ("up", "down", "left", "right", "ok", "back")
+
+
+def _local_ipv4() -> str | None:
+    """This device's own IPv4 on the network it would use by default, or None.
+    The UDP 'connect' only selects a route; no packet is sent."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))        # TEST-NET-1: never actually routed
+            ip = s.getsockname()[0]
+        return ip if ip and not ip.startswith("127.") else None
+    except OSError:
+        return None
 
 
 class Device:
@@ -142,24 +156,59 @@ class Device:
     def _recon(self) -> None:
         if self._broken():
             return
-        eng, running = self.eng, Running("라이브 정찰", "승인 네트워크")
+        self._stack.append(List("라이브 정찰", [
+            ("radio", "지금 네트워크 스캔", "이 기기가 연결된 대역을 바로 훑기", self._recon_local),
+            ("shield", "승인 대역 전체", "engagement.toml의 networks·hosts", lambda: self._sweep(None)),
+            ("target", "IP 직접 입력", "승인된 대상 하나를 입력해 점검", self._recon_manual)]))
+
+    def _sweep(self, network: object, title: str = "라이브 정찰") -> None:
+        """Ping a set of addresses (scope's own, or `network`) and list the live ones."""
+        eng, running = self.eng, Running(title, "스캔 준비")
 
         def work() -> Page:
             def tick(done: int, total: int, found: int) -> None:
                 running.target, running.found = f"{done}/{total} 스캔", found
             try:
-                hosts = eng.sweep(progress=tick)
+                hosts = eng.sweep(progress=tick, networks=None if network is None else [network])
             except ScopeError as exc:
-                return Notice("라이브 정찰", "alert", "승인 범위가 아닙니다", str(exc))
+                return Notice(title, "alert", "승인 범위가 아닙니다", str(exc))
             except OSError as exc:
-                return Notice("라이브 정찰", "alert", "핑을 쓸 수 없습니다", str(exc))
+                return Notice(title, "alert", "핑을 쓸 수 없습니다", str(exc))
             if not hosts:
-                return Notice("라이브 정찰", "target", "응답한 호스트가 없습니다",
-                              "engagement.toml의 networks/hosts를 확인하거나 대상이 켜져 있는지 보세요.")
-            return List("라이브 정찰", [("target", host, rtt, lambda host=host: self._host_modules(host))
-                                    for host, rtt in hosts], f"{len(hosts)}대")
+                return Notice(title, "target", "응답한 호스트가 없습니다",
+                              "대역을 확인하거나 대상이 켜져 있는지 보세요.")
+            return List(title, [("target", host, rtt, lambda host=host: self._host_modules(host))
+                                for host, rtt in hosts], f"{len(hosts)}대")
 
         self._background(running, work)
+
+    def _recon_local(self) -> None:
+        ip = _local_ipv4()
+        if ip is None:
+            self._stack.append(Notice("지금 네트워크", "alert", "현재 IP를 알 수 없습니다",
+                                      "네트워크(이더넷·Wi-Fi)에 연결됐는지 확인하세요."))
+            return
+        net = ipaddress.ip_network(f"{ip}/24", strict=False)
+        if not any(net.overlaps(sn) for sn in self.eng.scope.networks):
+            self._stack.append(Notice("지금 네트워크", "shield", f"{net}는 승인 범위 밖",
+                                      f'engagement.toml의 networks에 "{net}"를 추가하면 스캔합니다.'))
+            return
+        self._sweep(net, f"지금 네트워크 {net}")
+
+    def _recon_manual(self) -> None:
+        def submit(text: str) -> None:
+            self._stack.pop()                 # drop the keyboard
+            if not text:
+                return
+            try:
+                Target.parse(text)
+            except ValueError as exc:
+                self._stack.append(Notice("IP 직접 입력", "alert", "형식이 올바르지 않습니다", str(exc)))
+                return
+            self._host_modules(text)
+
+        self._stack.append(Entry("IP 직접 입력", "승인된 IP 또는 호스트 이름",
+                                 submit, self._stack.pop))
 
     def _host_modules(self, host: str) -> None:
         items = [(m.icon, m.name, m.help, lambda m=m: self._run(m, host))
