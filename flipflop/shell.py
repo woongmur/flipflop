@@ -141,6 +141,24 @@ class Shell(Page):
             self._press(rows[r][col])
         self.sel = (r, col)
 
+    def typed(self, s: str) -> None:          # physical keyboard (web, desktop)
+        if self.mode == "console":
+            self.mode = "keys"                # start typing straight from the scrollback
+        if self.mode != "keys":
+            return
+        for ch in s:
+            if ch in ("\n", "\r"):
+                self._execute()
+                return
+            if ch == "\t":
+                self._tab()
+                if self.mode != "keys":       # the picker opened; stop consuming
+                    return
+            elif ch in ("\b", "\x7f"):
+                self.line = self.line[:-1]
+            elif ch.isprintable() and len(self.line) < 256:
+                self.line += ch
+
     def _press(self, token: str) -> None:
         if token == "RUN":
             self._execute()

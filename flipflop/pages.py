@@ -234,6 +234,16 @@ class Entry(Page):
             self._press(rows[r][col])
         self.sel = (r, col)
 
+    def typed(self, s):                       # physical keyboard (web, desktop)
+        for ch in s:
+            if ch in ("\n", "\r"):
+                self.on_submit(self.text.strip())
+                return
+            if ch in ("\b", "\x7f"):
+                self.text = self.text[:-1]
+            elif ch.isprintable() and len(self.text) < 128:
+                self.text += ch
+
     def _press(self, token):
         if token == "OK":
             self.on_submit(self.text.strip())

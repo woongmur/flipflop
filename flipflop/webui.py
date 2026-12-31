@@ -20,7 +20,8 @@ def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
         canvas = device.frame()
         return json.dumps({"frame": base64.b64encode(canvas.packed()).decode(),
                            "palette": list(canvas.palette),
-                           "text": device.describe(), "busy": device.busy}).encode()
+                           "text": device.describe(), "busy": device.busy,
+                           "typing": device.accepts_text()}).encode()
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status, body=b"", kind="application/json"):
@@ -50,10 +51,17 @@ def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
                 self._send(200, screen())
 
         def do_POST(self):
-            key = self.path.removeprefix("/api/key/")
             if not self._allowed():
                 self._send(403)
-            elif key not in KEYS:
+                return
+            if self.path == "/api/text":
+                length = min(int(self.headers.get("Content-Length") or 0), 1024)
+                body = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+                device.type_text(body)
+                self._send(200, screen())
+                return
+            key = self.path.removeprefix("/api/key/")
+            if key not in KEYS:
                 self._send(404)
             else:
                 device.press(key)

@@ -55,6 +55,17 @@ def run(device: Device) -> None:
         root.after(60 if device.busy else 150, render)
 
     def press(event):
+        # A page taking typed text gets the physical keyboard; arrows and Escape
+        # still drive the six keys, so the on-screen keyboard keeps working too.
+        if device.accepts_text() and event.keysym not in ("Up", "Down", "Left", "Right", "Escape"):
+            ch = {"Return": "\n", "KP_Enter": "\n", "Tab": "\t", "BackSpace": "\b"}.get(event.keysym)
+            if ch is None and event.char and event.char.isprintable():
+                ch = event.char
+            if ch is not None:
+                device.type_text(ch)
+                state["last"] = None
+                render_once()
+                return "break"
         name = KEYSYMS.get(event.keysym)
         if name in KEYS:
             device.press(name)

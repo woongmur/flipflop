@@ -56,13 +56,15 @@ const token = location.hash.slice(1), $ = id => document.getElementById(id);
 const ctx = $("lcd").getContext("2d"), image = ctx.createImageData(256, 144), out = new Uint32Array(image.data.buffer);
 const toLut = p => p.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
 let colors = toLut(__PALETTE__), paletteKey = "";
-let last = "", timer, seq = 0;
-async function call(path, method) {
+let last = "", timer, seq = 0, typing = false;
+async function call(path, method, body) {
   clearTimeout(timer);
   const id = ++seq;
   let wait = 1000;
   try {
-    const res = await fetch(path, {method, headers: {"X-Token": token}});
+    const opts = {method, headers: {"X-Token": token}};
+    if (body !== undefined) opts.body = body;
+    const res = await fetch(path, opts);
     if (!res.ok) throw new Error(res.status === 403 ? "터미널에 표시된 전체 주소로 다시 여세요" : "오류 " + res.status);
     const s = await res.json();
     if (id !== seq) return;
@@ -76,6 +78,7 @@ async function call(path, method) {
   timer = setTimeout(() => call("/api/screen", "GET"), wait);
 }
 function draw(s) {
+  typing = !!s.typing;
   const key = s.palette ? s.palette.join() : "";
   if (key && key !== paletteKey) { colors = toLut(s.palette); paletteKey = key; last = ""; }
   if (s.frame === last) return;
@@ -86,9 +89,17 @@ function draw(s) {
   if ($("text").textContent !== s.text) $("text").textContent = s.text;
 }
 const press = key => call("/api/key/" + key, "POST");
+const type = s => call("/api/text", "POST", s);
 document.querySelectorAll("button").forEach(b => b.onclick = () => press(b.dataset.key));
 const keys = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Escape: "back", Backspace: "back"};
 addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typing) {                       // a page is taking typed text: route the keyboard to it
+    if (e.key === "Enter") { e.preventDefault(); return type("\n"); }
+    if (e.key === "Tab") { e.preventDefault(); return type("\t"); }
+    if (e.key === "Backspace") { e.preventDefault(); return type("\b"); }
+    if (e.key.length === 1) { e.preventDefault(); return type(e.key); }
+  }                                   // arrows/Escape fall through: on-screen keyboard still works
   const key = keys[e.key] || (e.key === "Enter" && e.target === document.body && "ok");
   if (key) { e.preventDefault(); press(key); }
 });

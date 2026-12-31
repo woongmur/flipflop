@@ -107,6 +107,21 @@ class Device:
     def busy(self) -> bool:
         return self._stack[-1].busy
 
+    def type_text(self, s: str) -> None:
+        """Real typed characters from a front end with a keyboard (web, desktop).
+        Control keys arrive as "\\n" (enter), "\\t" (tab) and "\\b" (backspace).
+        Ignored unless the current page accepts typing."""
+        with self._lock:
+            handler = getattr(self._stack[-1], "typed", None)
+            if callable(handler):
+                handler(s)
+
+    def accepts_text(self) -> bool:
+        """Whether the current page takes typed text, so a front end can route a
+        physical keyboard to it instead of only the six keys."""
+        with self._lock:
+            return callable(getattr(self._stack[-1], "typed", None))
+
     def _reload(self) -> None:
         """Pick up edits to engagement.toml whenever the home screen is used."""
         path = self.root / "engagement.toml"

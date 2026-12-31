@@ -215,6 +215,20 @@ class ShellTests(Base):
         self.assertEqual(sh.mode, "keys")
         self.assertTrue(sh.line.startswith("l"))
 
+    def test_typed_text_reaches_shell(self):
+        self.eng()
+        dev = Device(self.root)
+        self.assertFalse(dev.accepts_text())            # the home screen does not type
+        dev.press("down")
+        menu = dev._stack[-1]
+        menu.pos = [i[1] for i in menu.items].index("셸")
+        dev.press("ok")
+        self.assertTrue(dev.accepts_text())
+        dev.type_text("echo hi")
+        self.assertEqual(dev._stack[-1].line, "echo hi")
+        dev.type_text("\b")                             # backspace
+        self.assertEqual(dev._stack[-1].line, "echo h")
+
     def test_shell_command_is_audited(self):
         self.eng()
         dev = Device(self.root)
@@ -420,6 +434,36 @@ class FrontEndTests(Base):
         req = urllib.request.Request(base + "/api/key/down", method="POST", headers={"X-Token": token})
         with urllib.request.urlopen(req) as res:
             self.assertIn("라이브 정찰", json.load(res)["text"])
+
+    def test_web_typing_to_shell(self):
+        self.eng()
+        srv, url = make_server(Device(self.root), 0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base, token = url.split("/#")
+
+        def post(path, body=None):
+            data = body.encode() if body else None
+            req = urllib.request.Request(base + path, method="POST", data=data, headers={"X-Token": token})
+            with urllib.request.urlopen(req) as res:
+                return json.load(res)
+
+        def get():
+            req = urllib.request.Request(base + "/api/screen", headers={"X-Token": token})
+            with urllib.request.urlopen(req) as res:
+                return json.load(res)
+
+        self.assertFalse(get()["typing"])                   # home: no typing
+        post("/api/key/down")                               # -> menu
+        post("/api/key/down")                               # -> 셸 (second item)
+        self.assertTrue(post("/api/key/ok")["typing"])      # shell: typing on
+        bare = urllib.request.Request(base + "/api/text", method="POST", data=b"x")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(bare)                    # text endpoint needs the token too
+        self.assertEqual(err.exception.code, 403)
+        err.exception.close()
+        self.assertIn("echo ok", post("/api/text", "echo ok")["text"])
 
     def test_oscillation_easter_egg(self):
         dev = self.device()
