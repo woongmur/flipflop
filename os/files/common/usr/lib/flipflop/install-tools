@@ -28,11 +28,29 @@ install_packages() {
         trap 'rm -f /usr/sbin/policy-rc.d' EXIT
     fi
     dpkg --configure -a
+    local pkgs pkg skipped
     for list in "${pending[@]}"; do
         n=$((n + 1)) group=$(basename "$list" .txt)
         say "툴 설치 $n/${#pending[@]}"
-        # shellcheck disable=SC2046
-        apt-get install -y $(grep -v '^#' "$list") || fail "$group"
+        pkgs=$(grep -v '^#' "$list")
+        # shellcheck disable=SC2086
+        if ! apt-get install -y $pkgs; then
+            # In a chroot one package's maintainer script can abort the whole
+            # batch, leaving the rest merely unpacked. Configure what can be
+            # configured, fix broken deps, then install any stragglers one by one
+            # so a single bad package never blocks the whole group.
+            dpkg --configure -a || true
+            apt-get install -f -y || true
+            skipped=()
+            for pkg in $pkgs; do
+                dpkg -s "$pkg" >/dev/null 2>&1 && continue
+                apt-get install -y "$pkg" </dev/null || skipped+=("$pkg")
+            done
+            if [ ${#skipped[@]} -gt 0 ]; then
+                printf '%s\n' "${skipped[@]}" >> "$state/skipped"
+                say "일부 툴 건너뜀: ${skipped[*]}"
+            fi
+        fi
         touch "$state/$group"
     done
     apt-get clean
