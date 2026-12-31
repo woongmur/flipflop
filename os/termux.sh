@@ -12,6 +12,11 @@
 #   bash termux.sh --root shell
 #   bash termux.sh --root stop                    unmount the chroot binds
 # Install (extract) is the same either way; --root only changes how it runs.
+#
+# To update to a new image, NEVER `rm -rf flipflop-os` by hand: in --root mode
+# /dev, /proc, /sys and your data are bind-mounted inside it, and a manual rm as
+# root can follow those into the phone's real /dev. Use the safe swap instead:
+#   bash termux.sh [--root] reinstall <new .tar.xz>   unmounts first, then swaps
 set -euo pipefail
 
 base=$HOME/flipflop-os
@@ -43,11 +48,35 @@ done
     exit 0
 fi
 
+# reinstall: safely replace an existing install. Tear down the chroot binds
+# FIRST, then refuse unless nothing under $base is still mounted — so the delete
+# can never follow a bind mount into the phone's real /dev, /proc or /sys.
+if [ "${1:-}" = reinstall ]; then
+    [ -n "${2:-}" ] || { echo "사용법: bash termux.sh ${use_root:+--root }reinstall <새 .tar.xz>" >&2; exit 2; }
+    [ -f "$2" ] || { echo "이미지 파일을 찾을 수 없습니다: $2" >&2; exit 1; }
+    if [ -n "$use_root" ]; then
+        su -c "
+b=$(q "$base")
+for t in data dev/pts dev proc sys; do
+    grep -q \" \$b/\$t \" /proc/self/mounts 2>/dev/null && { umount \"\$b/\$t\" 2>/dev/null || umount -l \"\$b/\$t\" 2>/dev/null; }
+done
+" || true
+    fi
+    if grep -F " $base/" /proc/self/mounts >/dev/null 2>&1; then
+        echo "중단: $base 아래에 아직 마운트가 남아 있습니다." >&2
+        echo "먼저 'bash termux.sh --root stop' 을 실행한 뒤 다시 시도하세요(폰 /dev 보호)." >&2
+        exit 1
+    fi
+    rm -rf "$base"
+    echo "옛 설치를 안전하게 제거했습니다(데이터 $data 는 유지). 새 이미지를 설치합니다…"
+    set -- "$2"
+fi
+
 command -v proot >/dev/null || pkg install -y proot tar xz-utils
 
 # --- install: extract the rootfs (always via proot; works without root) ---
 if [ $# -gt 0 ] && [ "$1" != shell ]; then
-    [ ! -e "$base" ] || { echo "이미 설치됨: 다시 설치하려면 $base 를 지우세요" >&2; exit 1; }
+    [ ! -e "$base" ] || { echo "이미 설치됨. 새 버전으로 바꾸려면: bash termux.sh ${use_root:+--root }reinstall $1" >&2; exit 1; }
     mkdir -p "$base.part"
     # Android forbids hard links, so proot turns them into symlinks.
     proot --link2symlink -0 tar -C "$base.part" -xJf "$1"
