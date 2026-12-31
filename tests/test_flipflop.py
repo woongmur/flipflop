@@ -22,8 +22,10 @@ from unittest import mock
 
 from flipflop import flipperlink, phone, prep, report, secret
 from flipflop.core import Engagement, Finding, Target, load_modules
+from flipflop import shell
 from flipflop.device import Device
 from flipflop.pages import Entry
+from flipflop.shell import Shell
 from flipflop.scope import ScopeError
 from flipflop.canvas import BODY, HEIGHT, WIDTH
 from flipflop.webui import make_server
@@ -175,6 +177,60 @@ class ReconTests(Base):
         notice = dev._stack[-1]
         self.assertEqual(type(notice).__name__, "Notice")
         self.assertIn("승인 범위 밖", notice.head)
+
+
+class ShellTests(Base):
+    def test_complete_and_run_command(self):
+        self.assertIn("echo", shell.complete("ech", "/")[1])
+        self.assertEqual(shell.complete("", "/"), (None, []))       # bare ⇥ lists nothing
+        self.assertEqual(shell.run_command("echo hi", "/"), (["hi"], "/"))
+        self.assertEqual(shell.run_command("cd /tmp", "/")[1], "/tmp")   # cd persists
+        self.assertIn("없습니다", shell.run_command("cd /no-such-xyz", "/")[0][0])
+        self.assertIn("종료 코드", shell.run_command("false", "/")[0][-1])
+
+    def test_shell_page_runs_and_exits(self):
+        ran, exited = [], []
+        sh = Shell(lambda: exited.append(1), ran.append, "/")
+        for ch in "echo hi":
+            sh._press(ch if ch != " " else "SPC")
+        self.assertEqual(sh.line, "echo hi")
+        sh._press("RUN")
+        self.assertEqual(sh.mode, "run")                            # busy; device will run it
+        self.assertTrue(sh.busy)
+        self.assertEqual(ran, ["echo hi"])
+        sh.finish(["hi"], "/")                                      # device's callback
+        self.assertEqual(sh.mode, "keys")
+        self.assertIn("hi", sh.out)
+        sh.mode = "console"
+        sh.key("back")                                              # console back = exit
+        self.assertEqual(exited, [1])
+
+    def test_shell_tab_opens_picker(self):
+        sh = Shell(lambda: None, lambda c: None, "/")
+        sh.line = "l"
+        sh._tab()
+        self.assertEqual(sh.mode, "pick")
+        self.assertGreaterEqual(len(sh.matches), 2)
+        sh._pick_key("ok")                                          # choose the highlighted one
+        self.assertEqual(sh.mode, "keys")
+        self.assertTrue(sh.line.startswith("l"))
+
+    def test_shell_command_is_audited(self):
+        self.eng()
+        dev = Device(self.root)
+        dev.press("down")
+        menu = dev._stack[-1]
+        menu.pos = [i[1] for i in menu.items].index("셸")
+        dev.press("ok")
+        sh = dev._stack[-1]
+        sh.line = "echo audited"
+        sh._press("RUN")
+        for _ in range(100):
+            if sh.mode != "run":
+                break
+            time.sleep(0.05)
+        events = [json.loads(x)["event"] for x in (self.root / "audit.jsonl").read_text().splitlines()]
+        self.assertIn("shell", events)
 
 
 class AuditTests(Base):

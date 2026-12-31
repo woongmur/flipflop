@@ -20,6 +20,7 @@ from .core import Engagement, Finding, Module, Target, load_modules
 from .pages import Entry, Glitch, Home, List, Notice, Page, Running, Text
 from .prep import Prep
 from .report import LABEL, save
+from .shell import Shell, run_command
 from .scope import ScopeError
 
 LAB = Path("/etc/flipflop/lab")  # present on deliberately vulnerable images
@@ -147,6 +148,7 @@ class Device:
         if not self._broken():
             self._stack.append(List("메뉴", [
                 ("target", "라이브 정찰", "켜면 바로 승인 네트워크를 훑어 호스트 찾기", self._recon),
+                ("ports", "셸", "기기에서 바로 명령 실행 (루트면 더 강력)", self._shell),
                 ("shield", "승인 범위", "점검이 허용된 대상과 기간", self._scope),
                 ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
                 ("radio", "플리퍼에서 가져오기", "USB로 캡처 파일 복사", self._pull),
@@ -214,6 +216,30 @@ class Device:
         items = [(m.icon, m.name, m.help, lambda m=m: self._run(m, host))
                  for m in self.modules.values() if m.side == "one"]
         self._stack.append(List(host, items, "ONE"))
+
+    def _shell(self) -> None:
+        home = Path.home()
+        cwd = str(home) if home.is_dir() else str(self.root)
+        shell = Shell(lambda: self._close(shell), lambda cmd: self._shell_run(shell, cmd), cwd)
+        self._stack.append(shell)
+
+    def _shell_run(self, shell: Shell, cmd: str) -> None:
+        if self.eng is not None:                 # keep the audit trail: log every command
+            try:
+                self.eng.audit.write("shell", command=cmd[:500], cwd=shell.cwd)
+            except OSError:
+                pass
+
+        def work() -> None:
+            lines, cwd = run_command(cmd, shell.cwd)
+            with self._lock:
+                shell.finish(lines, cwd)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _close(self, page: Page) -> None:
+        if page in self._stack and len(self._stack) > 1:
+            self._stack.remove(page)
 
     def _targets(self, module: Module) -> None:
         if module.side == "zero":
