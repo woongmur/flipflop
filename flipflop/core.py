@@ -175,6 +175,56 @@ class Engagement:
         finally:
             self.audit.write("done", module=module.id, target=target, status=status)
 
+    def sweep(self, progress=None, limit: int = 256) -> list[tuple[str, str]]:
+        """Ping every in-scope address and return live (host, "12 ms") pairs.
+
+        No target to pick, no capture to load: this is the "turn it on and it
+        works" recon. It still runs through the same scope check, rate limit and
+        audit log as any module, so nothing outside the engagement is touched.
+        """
+        self.scope.require_active()
+        try:                                  # unprivileged ICMP (Pi, PC, rooted chroot)
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+        except OSError as exc:
+            raise OSError("이 환경에선 ICMP 핑을 쓸 수 없습니다. "
+                          "루팅폰은 --root로 실행하거나 파이/PC에서 쓰세요.") from exc
+        recon = Module(id="recon", side="one", name="정찰", help="",
+                       run=lambda *a: iter(()), icon="target")
+        ctx = Context(self, recon)
+        addrs: list[str] = []
+        for net in self.scope.networks:
+            for ip in net.hosts():
+                addrs.append(str(ip))
+                if len(addrs) >= limit:
+                    break
+            if len(addrs) >= limit:
+                break
+        addrs += sorted(self.scope.hosts)     # named hosts, resolved at ping time
+        order = {a: i for i, a in enumerate(addrs)}
+        live: list[tuple[str, str]] = []
+        lock, done = threading.Lock(), 0
+
+        def probe(addr: str) -> None:
+            nonlocal done
+            try:
+                rtt = ctx.ping(addr, timeout=1)
+            except (ScopeError, OSError):     # excluded, out of scope, or unreachable
+                rtt = None
+            with lock:
+                done += 1
+                if rtt is not None:
+                    live.append((addr, f"{rtt * 1000:.0f} ms"))
+                if progress:
+                    progress(done, len(addrs), len(live))
+
+        threads = [threading.Thread(target=probe, args=(a,), daemon=True) for a in addrs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        live.sort(key=lambda p: order[p[0]])
+        return live
+
     def findings(self) -> list[Finding]:
         """Latest copy of each finding, worst first."""
         path = self.root / "findings.jsonl"

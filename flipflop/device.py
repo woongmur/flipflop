@@ -132,11 +132,39 @@ class Device:
     def _menu(self) -> None:
         if not self._broken():
             self._stack.append(List("메뉴", [
+                ("target", "라이브 정찰", "켜면 바로 승인 네트워크를 훑어 호스트 찾기", self._recon),
                 ("shield", "승인 범위", "점검이 허용된 대상과 기간", self._scope),
                 ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
                 ("radio", "플리퍼에서 가져오기", "USB로 캡처 파일 복사", self._pull),
                 ("phone", "진단폰", "USB로 연결된 폰 확인", self._phones),
                 ("file", "보고서 만들기", "report.md로 저장", self._report)]))
+
+    def _recon(self) -> None:
+        if self._broken():
+            return
+        eng, running = self.eng, Running("라이브 정찰", "승인 네트워크")
+
+        def work() -> Page:
+            def tick(done: int, total: int, found: int) -> None:
+                running.target, running.found = f"{done}/{total} 스캔", found
+            try:
+                hosts = eng.sweep(progress=tick)
+            except ScopeError as exc:
+                return Notice("라이브 정찰", "alert", "승인 범위가 아닙니다", str(exc))
+            except OSError as exc:
+                return Notice("라이브 정찰", "alert", "핑을 쓸 수 없습니다", str(exc))
+            if not hosts:
+                return Notice("라이브 정찰", "target", "응답한 호스트가 없습니다",
+                              "engagement.toml의 networks/hosts를 확인하거나 대상이 켜져 있는지 보세요.")
+            return List("라이브 정찰", [("target", host, rtt, lambda host=host: self._host_modules(host))
+                                    for host, rtt in hosts], f"{len(hosts)}대")
+
+        self._background(running, work)
+
+    def _host_modules(self, host: str) -> None:
+        items = [(m.icon, m.name, m.help, lambda m=m: self._run(m, host))
+                 for m in self.modules.values() if m.side == "one"]
+        self._stack.append(List(host, items, "ONE"))
 
     def _targets(self, module: Module) -> None:
         if module.side == "zero":

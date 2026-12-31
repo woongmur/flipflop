@@ -111,6 +111,33 @@ class ScopeTests(Base):
                 Target.parse(bad)
 
 
+class ReconTests(Base):
+    def _icmp_ok(self):
+        try:
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP).close()
+            return True
+        except OSError:
+            return False
+
+    def test_sweep_skips_excluded_and_audits(self):
+        if not self._icmp_ok():
+            self.skipTest("ICMP 사용 불가 환경")
+        eng = self.eng(networks='["127.0.0.0/29"]', exclude='["127.0.0.3"]', hosts='["localhost"]')
+        hosts = [h for h, _ in eng.sweep()]
+        self.assertNotIn("127.0.0.3", hosts)           # excluded address is never probed
+        self.assertIn("127.0.0.1", hosts)              # loopback answers
+        self.assertIn("localhost", hosts)              # named host too
+        events = [json.loads(x)["event"] for x in (self.root / "audit.jsonl").read_text().splitlines()]
+        self.assertIn("blocked", events)               # the excluded address, logged
+        self.assertIn("ping", events)                  # the real probes, logged
+
+    def test_sweep_without_icmp_explains(self):
+        with mock.patch("flipflop.core.socket.socket", side_effect=OSError("no icmp")):
+            with self.assertRaises(OSError) as err:
+                self.eng().sweep()
+        self.assertIn("ICMP", str(err.exception))       # a message the UI can show, not a crash
+
+
 class AuditTests(Base):
     def test_detects_edit(self):
         eng = self.eng()
@@ -297,7 +324,7 @@ class FrontEndTests(Base):
         err.exception.close()
         req = urllib.request.Request(base + "/api/key/down", method="POST", headers={"X-Token": token})
         with urllib.request.urlopen(req) as res:
-            self.assertIn("승인 범위", json.load(res)["text"])
+            self.assertIn("라이브 정찰", json.load(res)["text"])
 
     def test_oscillation_easter_egg(self):
         dev = self.device()
