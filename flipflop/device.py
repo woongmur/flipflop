@@ -178,6 +178,7 @@ class Device:
             self._stack.append(Grid("메뉴", [
                 ("target", "정찰", "켜면 바로 연결된 네트워크를 훑어 호스트 찾기", self._recon),
                 ("radio", "와이파이", "둘레의 AP 실시간 스캔 (PC·파이)", self._wifi),
+                ("eye", "주변 점검", "둘레를 듣고 가짜 AP·위협 징후 찾기 (PC·파이)", self._guard),
                 ("card", "NFC", "USB 리더로 태그를 직접 탭해서 읽기 (PC·파이)", self._nfc),
                 ("ports", "셸", "기기에서 바로 명령 실행 (루트면 더 강력)", self._shell),
                 ("shield", "승인 범위", "화면에서 대상·기간 설정 (비우면 자유 모드)", self._scope),
@@ -517,6 +518,34 @@ class Device:
                         for ap in aps], f"{len(aps)}개")
 
         self._background(running, work)
+
+    def _guard(self) -> None:
+        """'Check this place': scan nearby Wi-Fi and flag defensive concerns —
+        evil-twin clones, open/weak APs, hidden SSIDs. Read-only, no connecting."""
+        from . import wifi
+        running, eng = Running("주변 점검", "둘레를 듣는 중"), self.eng
+
+        def work() -> Page:
+            try:
+                aps = wifi.scan(progress=lambda n: setattr(running, "found", n))
+            except wifi.WifiError as exc:
+                return Notice("주변 점검", "eye", "점검할 수 없습니다", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("guard_scan", count=len(aps))
+                except OSError:
+                    pass
+            findings = wifi.audit_aps(aps)
+            if not findings:
+                return Notice("주변 점검", "shield", f"이상 징후 없음 · AP {len(aps)}개",
+                              "주변 와이파이에서 뚜렷한 위협 신호는 보이지 않습니다.")
+            return List("주변 점검", [(sev, title, "", lambda t=title, d=detail: self._guard_detail(t, d))
+                                   for sev, title, detail in findings], f"{len(findings)}건")
+
+        self._background(running, work)
+
+    def _guard_detail(self, title: str, detail: str) -> None:
+        self._stack.append(Text("주변 점검", [("head", title), ("body", detail)]))
 
     def _wifi_detail(self, ap) -> None:
         self._stack.append(Text(ap.ssid or "(숨김 SSID)", [

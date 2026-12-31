@@ -141,3 +141,54 @@ def _scan_iw(progress: Callable[[int], None]) -> list[AP]:
         aps.append(cur)
     progress(len(aps))
     return aps
+
+
+_OPEN = {"", "--", "none", "open", "열림", "열린"}
+
+
+def _is_open(ap: "AP") -> bool:
+    sec = (ap.security or "").strip().lower()
+    return sec in _OPEN or "오픈" in sec
+
+
+def audit_aps(aps: list["AP"]) -> list[tuple[str, str, str]]:
+    """Inspect scanned access points for signs worth a defensive look — the
+    "check this place" idea: rogue open hotspots, weak crypto, evil-twin clones,
+    hidden SSIDs. Returns (severity, title, detail), most serious first.
+
+    This reads only what a normal scan already reveals; it neither connects nor
+    attacks. Findings are prompts to look closer, not proof of an attack.
+    """
+    findings: list[tuple[str, str, str]] = []
+    by_ssid: dict[str, list[AP]] = {}
+    for ap in aps:
+        if ap.ssid:
+            by_ssid.setdefault(ap.ssid, []).append(ap)
+
+    for ssid, group in by_ssid.items():
+        opens = [a for a in group if _is_open(a)]
+        secured = [a for a in group if not _is_open(a)]
+        if opens and secured:
+            findings.append(("high", f"이블 트윈 의심: {ssid}",
+                             "같은 이름의 AP가 하나는 암호 없이 열려 있습니다. "
+                             "정상 AP를 흉내 낸 가짜(피싱)일 수 있으니 연결하지 마세요."))
+
+    for ap in aps:
+        name = ap.ssid or "(숨김 SSID)"
+        sec = (ap.security or "").upper()
+        if not ap.ssid:
+            findings.append(("info", f"숨김 SSID · ch{ap.channel}",
+                             f"이름을 숨긴 AP (BSSID {ap.bssid or '불명'}). 그 자체로 위협은 아닙니다."))
+        elif _is_open(ap):
+            findings.append(("low", f"암호 없는 AP: {name}",
+                             "열린 네트워크 — 붙으면 트래픽이 평문으로 노출됩니다. "
+                             "공용 핫스팟을 가장한 함정일 수 있습니다."))
+        elif "WEP" in sec:
+            findings.append(("medium", f"취약한 WEP: {name}",
+                             "WEP 암호는 수 분 내 깨집니다. 안전하지 않습니다."))
+        elif "WPA" in sec and "WPA2" not in sec and "WPA3" not in sec:
+            findings.append(("low", f"구형 WPA: {name}", f"보안 {ap.security}. 최신 기기는 WPA2/3을 쓰세요."))
+
+    order = {"high": 0, "medium": 1, "low": 2, "info": 3}
+    findings.sort(key=lambda f: order.get(f[0], 9))
+    return findings

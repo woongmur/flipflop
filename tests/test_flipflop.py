@@ -466,7 +466,8 @@ class FrontEndTests(Base):
 
         self.assertFalse(get()["typing"])                   # home: no typing
         post("/api/key/down")                               # -> menu grid (pos 0: 정찰)
-        post("/api/key/down")                               # grid: down moves a whole row -> 셸 (pos 3)
+        post("/api/key/down")                               # grid: down moves a whole row -> pos 3 (NFC)
+        post("/api/key/right")                              # -> pos 4 (셸)
         self.assertTrue(post("/api/key/ok")["typing"])      # shell: typing on
         bare = urllib.request.Request(base + "/api/text", method="POST", data=b"x")
         with self.assertRaises(urllib.error.HTTPError) as err:
@@ -683,6 +684,25 @@ class SetupAndLiveTests(Base):
         self.assertIn("Classic 1K", tag.kind)
         with mock.patch("shutil.which", return_value=None), self.assertRaises(nfc.NfcError):
             nfc.read_tag(timeout=2)
+
+    def test_guard_audits_nearby_aps(self):
+        from flipflop.wifi import AP, audit_aps
+        aps = [
+            AP("Corp", "AA:00:00:00:00:01", "6", "80%", "WPA2"),
+            AP("Corp", "AA:00:00:00:00:02", "11", "60%", "열림"),   # evil-twin: open clone
+            AP("Cafe", "DD:00:00:00:00:01", "1", "50%", "열림"),     # open
+            AP("Old", "11:00:00:00:00:01", "6", "40%", "WEP"),       # weak
+            AP("", "99:00:00:00:00:01", "3", "30%", "WPA2"),         # hidden
+            AP("Safe", "BB:00:00:00:00:01", "6", "70%", "WPA2/3"),   # fine -> no finding
+        ]
+        found = audit_aps(aps)
+        self.assertEqual(found[0][0], "high")                        # most serious first
+        self.assertIn("이블 트윈", found[0][1])
+        sevs = [sev for sev, _, _ in found]
+        self.assertIn("medium", sevs)                                # WEP
+        self.assertIn("info", sevs)                                  # hidden SSID
+        self.assertFalse(any("Safe" in title for _, title, _ in found))
+        self.assertEqual(audit_aps([aps[5]]), [])                    # a clean AP: nothing to flag
 
 
 if __name__ == "__main__":
