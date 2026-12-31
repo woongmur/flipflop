@@ -93,6 +93,7 @@ def run_command(cmdline: str, cwd: str) -> tuple[list[str], str]:
 
 class Shell(Page):
     capture_keys = True          # owns all six keys; back steps out a level, never pops
+    soft = False                 # web/desktop drives typing with a real keyboard; hide the keypad
 
     def __init__(self, on_exit: Callable[[], None], on_run: Callable[[str], None], cwd: str):
         self.on_exit, self.on_run, self.cwd = on_exit, on_run, cwd
@@ -119,10 +120,21 @@ class Shell(Page):
     def key(self, key: str) -> None:
         if self.mode == "run":
             return
+        if self.mode == "pick":
+            self._pick_key(key)
+            return
+        if self.soft:                         # a real keyboard types; keys only scroll/exit/run
+            if key == "back":
+                self.on_exit()
+            elif key == "up":
+                self.scroll = min(self.scroll + 1, max(0, len(self.out) - self._rows_shown()))
+            elif key == "down":
+                self.scroll = max(self.scroll - 1, 0)
+            elif key == "ok":
+                self._execute()
+            return
         if self.mode == "console":
             self._console_key(key)
-        elif self.mode == "pick":
-            self._pick_key(key)
         else:
             self._keys_key(key)
 
@@ -220,12 +232,14 @@ class Shell(Page):
     # --- drawing -------------------------------------------------------------
 
     def _rows_shown(self) -> int:
+        if self.soft:
+            return 9
         return 11 if self.mode == "console" else 5
 
     def draw(self, c) -> None:
         title_bar(c, "셸", SMALL.fit(self.cwd, 150))
         if self.mode == "pick":
-            c.text(6, 20, SMALL.fit(f"후보 {len(self.matches)}개 · ▲▼ 선택 · OK 적용", WIDTH - 12), SMALL, MID)
+            c.text(6, 20, SMALL.fit(f"후보 {len(self.matches)}개 · 위아래 선택 · OK 적용", WIDTH - 12), SMALL, MID)
             shown = 8
             first = min(max(0, self.msel - shown + 1), max(0, len(self.matches) - shown))
             for i, m in enumerate(self.matches[first:first + shown]):
@@ -244,8 +258,13 @@ class Shell(Page):
         if self.mode == "run":
             c.text(6, HEIGHT - 12, "실행 중…", SMALL, MID)
             return
+        if self.soft:                         # real keyboard: prompt + hint, no on-screen keypad
+            c.rbox(6, HEIGHT - 26, WIDTH - 12, 12, 3, LIGHT)
+            c.text(9, HEIGHT - 24, BODY.fit("$ " + self.line, WIDTH - 20), BODY, INK)
+            c.text(6, HEIGHT - 12, SMALL.fit("키보드 입력 후 Enter · 위아래 스크롤 · ← 나가기", WIDTH - 12), SMALL, MID)
+            return
         if self.mode == "console":
-            c.text(6, HEIGHT - 12, "▲▼ 스크롤 · OK 입력 · ← 나가기", SMALL, MID)
+            c.text(6, HEIGHT - 12, "위아래 스크롤 · OK 입력 · ← 나가기", SMALL, MID)
             return
         c.rbox(6, 72, WIDTH - 12, 12, 3, LIGHT)
         c.text(9, 74, BODY.fit("$ " + self.line, WIDTH - 20), BODY, INK)
@@ -274,5 +293,8 @@ class Shell(Page):
             return "명령 실행 중"
         if self.mode == "console":
             return f"셸 출력 {len(self.out)}줄. 위아래로 스크롤, OK로 입력."
+        if self.soft:
+            tail = next((ln for ln in reversed(self.out) if ln.strip()), "")
+            return f"셸. {tail}. 입력: {self.line or '비어 있음'}"
         r, col = self.sel
         return f"셸 입력: {self.line or '비어 있음'}. 선택 {self._rows()[r][col]}"

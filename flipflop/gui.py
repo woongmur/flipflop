@@ -31,6 +31,7 @@ def frame_data(pixels: bytes, palette) -> str:
 def run(device: Device) -> None:
     import tkinter as tk
 
+    device.soft_keyboard = True        # a real keyboard is attached; hide the drawn keypad
     root = tk.Tk()
     root.title("FLIPFLOP")
     root.configure(bg="#0b0d0c")

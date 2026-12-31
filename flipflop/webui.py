@@ -13,6 +13,7 @@ PAGE = Path(__file__).parent / "web" / "index.html"
 
 
 def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
+    device.soft_keyboard = True        # the browser gives a real keyboard; hide the drawn keypad
     token = secrets.token_urlsafe(24)
     page = PAGE.read_text(encoding="utf-8").replace("__PALETTE__", json.dumps(PALETTE)).replace("__LIT__", PALETTE[0]).encode()
 
@@ -21,7 +22,7 @@ def make_server(device: Device, port: int) -> tuple[ThreadingHTTPServer, str]:
         return json.dumps({"frame": base64.b64encode(canvas.packed()).decode(),
                            "palette": list(canvas.palette),
                            "text": device.describe(), "busy": device.busy,
-                           "typing": device.accepts_text()}).encode()
+                           "typing": device.accepts_text(), "edit": device.edit_text()}).encode()
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status, body=b"", kind="application/json"):

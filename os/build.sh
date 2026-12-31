@@ -102,6 +102,7 @@ chroot "$root" useradd --create-home --shell /bin/bash flip   # no password: con
 
 install -d "$root/opt/flipflop"
 cp -r --no-preserve=ownership "$repo/flipflop" "$root/opt/flipflop/"
+[ ! -d "$repo/samples" ] || cp -r --no-preserve=ownership "$repo/samples" "$root/opt/flipflop/"
 find "$root/opt/flipflop" -name __pycache__ -prune -exec rm -rf {} +
 cp -r --no-preserve=ownership "$here/files/common/." "$root/"
 install -d "$root/usr/share/flipflop/tools"

@@ -51,6 +51,7 @@ class Device:
         self._stack: list[Page] = [self._home]
         self._console_on = False       # a front end owns a terminal it can lend
         self._console_req: dict | None = None
+        self.soft_keyboard = False     # a front end (web, desktop) offers a real keyboard
         self._reload()
 
     # --- lending the console to an interactive tool (palera1n) ----------------
@@ -116,6 +117,16 @@ class Device:
             if callable(handler):
                 handler(s)
 
+    def edit_text(self) -> str:
+        """The current editable buffer of the top page (for a native input to mirror)."""
+        with self._lock:
+            top = self._stack[-1]
+            if not callable(getattr(top, "typed", None)):
+                return ""
+            if hasattr(top, "text"):          # Entry
+                return top.text
+            return getattr(top, "line", "")   # Shell
+
     def accepts_text(self) -> bool:
         """Whether the current page takes typed text, so a front end can route a
         physical keyboard to it instead of only the six keys."""
@@ -136,11 +147,14 @@ class Device:
             self._home.project, self._home.status = "설정 오류", "메뉴에서 확인"
             return
         self._home.project = self.eng.scope.name
-        try:
-            self.eng.scope.require_active()
-            self._home.status = f"승인 D-{(self.eng.scope.end - dt.date.today()).days}"
-        except ScopeError:
-            self._home.status = "승인 필요"
+        if self.eng.scope.free:
+            self._home.status = "자유 모드"
+        else:
+            try:
+                self.eng.scope.require_active()
+                self._home.status = f"승인 D-{(self.eng.scope.end - dt.date.today()).days}"
+            except ScopeError:
+                self._home.status = "승인 필요"
         if TOOLS.exists():
             self._home.status = TOOLS.read_text(encoding="utf-8").strip()
         if LAB.exists():
@@ -162,9 +176,11 @@ class Device:
     def _menu(self) -> None:
         if not self._broken():
             self._stack.append(List("메뉴", [
-                ("target", "라이브 정찰", "켜면 바로 승인 네트워크를 훑어 호스트 찾기", self._recon),
+                ("target", "라이브 정찰", "켜면 바로 연결된 네트워크를 훑어 호스트 찾기", self._recon),
+                ("radio", "주변 와이파이", "둘레의 AP 실시간 스캔 (PC·파이)", self._wifi),
+                ("card", "라이브 NFC", "USB 리더로 태그를 직접 탭해서 읽기 (PC·파이)", self._nfc),
                 ("ports", "셸", "기기에서 바로 명령 실행 (루트면 더 강력)", self._shell),
-                ("shield", "승인 범위", "점검이 허용된 대상과 기간", self._scope),
+                ("shield", "승인 범위", "화면에서 대상·기간 설정 (비우면 자유 모드)", self._scope),
                 ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
                 ("radio", "플리퍼에서 가져오기", "USB로 캡처 파일 복사", self._pull),
                 ("phone", "진단폰", "USB로 연결된 폰 확인", self._phones),
@@ -206,11 +222,19 @@ class Device:
                                       "네트워크(이더넷·Wi-Fi)에 연결됐는지 확인하세요."))
             return
         net = ipaddress.ip_network(f"{ip}/24", strict=False)
-        if not any(net.overlaps(sn) for sn in self.eng.scope.networks):
+        if not self.eng.scope.free and not any(net.overlaps(sn) for sn in self.eng.scope.networks):
             self._stack.append(Notice("지금 네트워크", "shield", f"{net}는 승인 범위 밖",
-                                      f'engagement.toml의 networks에 "{net}"를 추가하면 스캔합니다.'))
+                                      '"승인 범위" 메뉴에서 이 대역을 추가하면 스캔합니다.'))
             return
         self._sweep(net, f"지금 네트워크 {net}")
+
+    def _ask(self, title: str, prompt: str, on_submit: Callable[[str], None], text: str = "") -> Entry:
+        """An on-screen text box. On web/desktop the real keyboard drives it and the
+        drawn keypad is hidden; on the handheld the six-key keypad stays."""
+        entry = Entry(title, prompt, on_submit, self._stack.pop, text)
+        entry.soft = self.soft_keyboard
+        self._stack.append(entry)
+        return entry
 
     def _recon_manual(self) -> None:
         def submit(text: str) -> None:
@@ -224,8 +248,7 @@ class Device:
                 return
             self._host_modules(text)
 
-        self._stack.append(Entry("IP 직접 입력", "승인된 IP 또는 호스트 이름",
-                                 submit, self._stack.pop))
+        self._ask("IP 직접 입력", "점검할 IP 또는 호스트 이름", submit)
 
     def _host_modules(self, host: str) -> None:
         items = [(m.icon, m.name, m.help, lambda m=m: self._run(m, host))
@@ -236,6 +259,7 @@ class Device:
         home = Path.home()
         cwd = str(home) if home.is_dir() else str(self.root)
         shell = Shell(lambda: self._close(shell), lambda cmd: self._shell_run(shell, cmd), cwd)
+        shell.soft = self.soft_keyboard
         self._stack.append(shell)
 
     def _shell_run(self, shell: Shell, cmd: str) -> None:
@@ -264,7 +288,7 @@ class Device:
         else:
             pairs = [(t, t) for t in self.eng.scope.targets]
             icon, head = "target", "등록된 대상이 없습니다"
-            hint = "engagement.toml의 targets에 대상을 추가하세요."
+            hint = "'라이브 정찰'로 바로 훑거나, '승인 범위'에서 대상을 추가하세요."
         if pairs:
             page: Page = List(module.name, [(icon, label, "", lambda t=t: self._run(module, t))
                                             for label, t in pairs], f"{len(pairs)}개")
@@ -396,11 +420,130 @@ class Device:
         self._stack.append(page)
 
     def _scope(self) -> None:
+        if self._broken():
+            return
+        s = self.eng.scope
+        allowed = [str(n) for n in s.networks] + sorted(s.hosts)
+        mode = "자유 모드 · 제한 없음" if s.free else f"엄격 모드 · 허용 {len(allowed)}"
+        self._stack.append(List("승인 범위", [
+            ("target", "대상·대역 추가", "IP · CIDR · 호스트 이름", self._scope_add),
+            ("alert", "제외 추가", "항상 차단할 IP·대역", self._scope_exclude),
+            ("shield", "승인 문서 번호", s.authorization or "미입력", self._scope_auth),
+            ("file", "현재 범위 보기", mode, self._scope_view),
+            ("radio", "모두 지우기", "자유 모드로 되돌리기", self._scope_clear)], mode))
+
+    def _save_scope(self) -> None:
+        self.eng.scope.save(self.root / "engagement.toml")
+        self._stamp = None
+        self._reload()
+
+    def _scope_apply(self, change: Callable[[object], str]) -> None:
+        """Mutate the scope, persist it to engagement.toml, reload, and refresh the screen."""
+        try:
+            note = change(self.eng.scope)
+        except (ValueError, OSError) as exc:
+            self._stack.append(Notice("승인 범위", "alert", "처리하지 못했습니다", str(exc)))
+            return
+        self._save_scope()
+        if self._stack and getattr(self._stack[-1], "title", "") == "승인 범위":
+            self._stack.pop()                 # replace the stale setup list
+        self._scope()
+        self._stack.append(Notice("승인 범위", "shield", note, "저장했습니다."))
+
+    def _scope_add(self) -> None:
+        def submit(text: str) -> None:
+            self._stack.pop()
+            if text.strip():
+                self._scope_apply(lambda s: s.add_target(text))
+        self._ask("대상 추가", "IP · 대역(CIDR) · 호스트 이름", submit)
+
+    def _scope_exclude(self) -> None:
+        def submit(text: str) -> None:
+            self._stack.pop()
+            if text.strip():
+                self._scope_apply(lambda s: s.add_exclude(text))
+        self._ask("제외 추가", "차단할 IP 또는 대역", submit)
+
+    def _scope_auth(self) -> None:
+        def submit(text: str) -> None:
+            self._stack.pop()
+
+            def change(s):
+                s.authorization = text.strip()
+                return f'승인 문서: {text.strip() or "지움"}'
+            self._scope_apply(change)
+        self._ask("승인 문서", "계약/승인 문서 번호", submit, self.eng.scope.authorization)
+
+    def _scope_clear(self) -> None:
+        def change(s):
+            s.networks.clear()
+            s.hosts.clear()
+            s.targets.clear()
+            s.exclude.clear()
+            s.authorization = ""
+            return "자유 모드로 되돌렸습니다"
+        self._scope_apply(change)
+
+    def _scope_view(self) -> None:
         s = self.eng.scope
         allowed = [str(n) for n in s.networks] + sorted(s.hosts)
         self._stack.append(Text("승인 범위", [
-            ("head", s.name), ("body", f"{s.start} ~ {s.end}"),
+            ("head", s.name), ("body", "자유 모드 · 제한 없음" if s.free else f"{s.start} ~ {s.end}"),
             ("label", "고객사"), ("body", s.client or "미입력"),
             ("label", "승인 문서"), ("body", s.authorization or "미입력"),
-            ("label", "허용"), *(("body", a) for a in allowed or ["없음"]),
+            ("label", "허용"), *(("body", a) for a in allowed or ["전체 (자유 모드)"]),
             ("label", "제외"), *(("body", str(n)) for n in s.exclude or ["없음"])]))
+
+    def _wifi(self) -> None:
+        from . import wifi
+        running, eng = Running("주변 와이파이", "스캔 준비"), self.eng
+
+        def work() -> Page:
+            try:
+                aps = wifi.scan(progress=lambda n: setattr(running, "found", n))
+            except wifi.WifiError as exc:
+                return Notice("주변 와이파이", "radio", "스캔할 수 없습니다", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("wifi_scan", count=len(aps))
+                except OSError:
+                    pass
+            if not aps:
+                return Notice("주변 와이파이", "radio", "AP가 안 잡혔습니다",
+                              "와이파이가 켜져 있는지 확인하세요.")
+            return List("주변 와이파이", [("radio", ap.ssid or "(숨김 SSID)",
+                        f"{ap.signal}  ch{ap.channel}  {ap.security}", lambda ap=ap: self._wifi_detail(ap))
+                        for ap in aps], f"{len(aps)}개")
+
+        self._background(running, work)
+
+    def _wifi_detail(self, ap) -> None:
+        self._stack.append(Text(ap.ssid or "(숨김 SSID)", [
+            ("head", ap.ssid or "(숨김 SSID)"),
+            ("label", "BSSID"), ("body", ap.bssid or "불명"),
+            ("label", "신호"), ("body", ap.signal),
+            ("label", "채널"), ("body", str(ap.channel)),
+            ("label", "보안"), ("body", ap.security or "불명")], "AP"))
+
+    def _nfc(self) -> None:
+        from . import nfc
+        running, eng = Running("라이브 NFC", "태그를 리더에 대세요"), self.eng
+
+        def work() -> Page:
+            try:
+                tag = nfc.read_tag(timeout=20)
+            except nfc.NfcError as exc:
+                return Notice("라이브 NFC", "card", "읽을 수 없습니다", str(exc))
+            if tag is None:
+                return Notice("라이브 NFC", "card", "태그가 없습니다",
+                              "리더에 태그를 대고 다시 시도하세요.")
+            if eng is not None:
+                try:
+                    eng.audit.write("nfc_read", uid=tag.uid, kind=tag.kind)
+                except OSError:
+                    pass
+            rows = [("head", tag.kind), ("label", "UID"), ("body", tag.uid)]
+            rows += [("label", "정보"), *(("body", d) for d in tag.detail)]
+            return Text("라이브 NFC", rows, "탭 완료")
+
+        self._background(running, work)

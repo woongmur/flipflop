@@ -212,6 +212,7 @@ class Entry(Page):
     under it; the "OK" key submits and back cancels. It only knows strings, so it
     is reused for the authorized-IP box and, later, the shell prompt."""
     capture_keys = True
+    soft = False                 # web/desktop drives typing with a real keyboard; hide the keypad
 
     def __init__(self, title: str, prompt: str, on_submit: Callable[[str], None],
                  on_cancel: Callable[[], None], text: str = ""):
@@ -222,6 +223,10 @@ class Entry(Page):
     def key(self, key):
         if key == "back":
             self.on_cancel()
+            return
+        if self.soft:                         # a real keyboard types; OK submits
+            if key == "ok":
+                self.on_submit(self.text.strip())
             return
         rows = KEY_ROWS[self.layout]
         r, col = self.sel
@@ -263,6 +268,9 @@ class Entry(Page):
         c.text(6, 22, SMALL.fit(self.prompt, WIDTH - 12), SMALL, MID)
         c.rbox(6, 32, WIDTH - 12, 16, 3, LIGHT)
         c.text(10, 36, BODY.fit(self.text or "입력하세요", WIDTH - 20), BODY, INK if self.text else MID)
+        if self.soft:                         # real keyboard: no on-screen keypad
+            c.text(6, 62, SMALL.fit("키보드로 입력하고 Enter · ← 취소", WIDTH - 12), SMALL, MID)
+            return
         rows = KEY_ROWS[self.layout]
         top = HEIGHT - 58
         c.box(0, top - 4, WIDTH, HEIGHT - top + 4, PAPER)

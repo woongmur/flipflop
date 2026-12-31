@@ -77,15 +77,24 @@ class ScopeTests(Base):
     def events(self):
         return [json.loads(x)["event"] for x in (self.root / "audit.jsonl").read_text().splitlines()]
 
-    def test_blocks_before_any_packet(self):
+    def test_blocks_outside_scope(self):
+        # A scoped engagement still blocks excluded hosts and out-of-window dates.
         yesterday = dt.date.today() - dt.timedelta(days=1)
-        for over in ({"networks": "[]"}, {"exclude": '["127.0.0.1"]'}, {"authorization": '""'},
-                     {"start": yesterday, "end": yesterday}):
+        for over in ({"exclude": '["127.0.0.1"]'}, {"start": yesterday, "end": yesterday}):
             with self.subTest(over), mock.patch("socket.create_connection") as dial:
                 with self.assertRaises(ScopeError):
                     self.titles(self.eng(**over), "ports", "127.0.0.1:80")
                 dial.assert_not_called()
         self.assertIn("blocked", self.events())
+
+    def test_free_mode_runs_without_scope(self):
+        # No targets configured = free mode: runs, exclude still applies, still audited.
+        eng = self.eng(networks="[]", authorization='""', targets="[]")
+        self.assertTrue(eng.scope.free)
+        eng.scope.require_active()                      # free mode: no gate
+        eng.scope.check("8.8.8.8", "8.8.8.8")           # anything allowed
+        with self.assertRaises(ScopeError):             # except an explicit exclude
+            self.eng(networks="[]", exclude='["127.0.0.1"]').scope.check("h", "127.0.0.1")
 
     def test_name_resolving_out_of_scope_is_blocked(self):
         info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.9", 80))]
@@ -99,10 +108,11 @@ class ScopeTests(Base):
                 eng.scope.check("a.test", address)
         eng.scope.check("A.test.", "10.0.0.2")
 
-    def test_init_template_is_valid_and_not_overwritten(self):
+    def test_init_template_is_free_mode_and_not_overwritten(self):
         Engagement.init(self.root)
-        with self.assertRaises(ScopeError):
-            Engagement(self.root).scope.require_active()
+        scope = Engagement(self.root).scope
+        self.assertTrue(scope.free)               # a fresh template is free mode
+        scope.require_active()                    # which runs without a gate
         with self.assertRaises(FileExistsError):
             Engagement.init(self.root)
 
@@ -455,8 +465,9 @@ class FrontEndTests(Base):
                 return json.load(res)
 
         self.assertFalse(get()["typing"])                   # home: no typing
-        post("/api/key/down")                               # -> menu
-        post("/api/key/down")                               # -> 셸 (second item)
+        post("/api/key/down")                               # -> menu (pos 0: 라이브 정찰)
+        for _ in range(3):                                  # -> 셸 (pos 3)
+            post("/api/key/down")
         self.assertTrue(post("/api/key/ok")["typing"])      # shell: typing on
         bare = urllib.request.Request(base + "/api/text", method="POST", data=b"x")
         with self.assertRaises(urllib.error.HTTPError) as err:
@@ -615,6 +626,64 @@ class FlipperTests(Base):
                 ("infrared", "a.ir", "Filetype: IR signals file\nname: Power\n", "인증 없는 적외선 제어")):
             (self.root / name).write_text(body)
             self.assertEqual(self.titles(eng, mod, self.root / name), [title])
+
+
+class SetupAndLiveTests(Base):
+    def device(self):
+        Engagement.init(self.root)
+        return Device(self.root)
+
+    def test_scope_edit_writes_toml_and_gates(self):
+        d = self.device()
+        d.soft_keyboard = True
+        self.assertTrue(d.eng.scope.free)                   # fresh = free mode
+        d._scope()
+        d._scope_add()
+        self.assertIsInstance(d._stack[-1], Entry)
+        self.assertTrue(d._stack[-1].soft)                  # web/desktop hides the keypad
+        d.type_text("10.20.0.0/24")
+        self.assertEqual(d.edit_text(), "10.20.0.0/24")     # native input mirror
+        d.type_text("\n")                                   # submit
+        self.assertIn("10.20.0.0/24", (self.root / "engagement.toml").read_text())
+        self.assertFalse(d.eng.scope.free)                  # now a scoped engagement
+        d._scope()
+        d._scope_clear()
+        self.assertTrue(d.eng.scope.free)                   # cleared back to free mode
+
+    def test_soft_shell_types_and_exits(self):
+        d = self.device()
+        d.soft_keyboard = True
+        d._shell()
+        sh = d._stack[-1]
+        self.assertTrue(sh.soft and d.accepts_text())
+        d.type_text("echo hi")
+        self.assertEqual(d.edit_text(), "echo hi")
+        d.frame()                                           # soft draw must not raise
+        before = len(d._stack)
+        d.press("back")                                     # back exits the shell
+        self.assertLess(len(d._stack), before)
+
+    def test_samples_seeded_on_init(self):
+        Engagement.init(self.root)
+        self.assertTrue({p.name for p in (self.root / "captures").iterdir()})
+
+    def test_wifi_parse_and_no_tool(self):
+        from flipflop import wifi
+        self.assertEqual(wifi._split_terse(r"Lab:DE\:AD\:BE\:EF\:00\:01:11:88:WPA2"),
+                         ["Lab", "DE:AD:BE:EF:00:01", "11", "88", "WPA2"])
+        with mock.patch("shutil.which", return_value=None), self.assertRaises(wifi.WifiError):
+            wifi.scan()
+
+    def test_nfc_parse_and_no_reader(self):
+        from flipflop import nfc
+        tag = nfc._parse("ISO/IEC 14443A (106 kbps) target:\n"
+                         "    ATQA (SENS_RES): 00  04\n"
+                         "       UID (NFCID1): 04  a2  b3  c4\n"
+                         "      SAK (SEL_RES): 08\n")
+        self.assertEqual(tag.uid, "04:A2:B3:C4")
+        self.assertIn("Classic 1K", tag.kind)
+        with mock.patch("shutil.which", return_value=None), self.assertRaises(nfc.NfcError):
+            nfc.read_tag(timeout=2)
 
 
 if __name__ == "__main__":

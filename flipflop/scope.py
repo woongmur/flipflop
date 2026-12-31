@@ -5,16 +5,19 @@ import datetime as dt
 import ipaddress
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterable
 
 try:                      # Python 3.11+ ships a TOML reader in the stdlib.
     import tomllib
 except ModuleNotFoundError:   # 3.9/3.10 (e.g. ArkOS on RK3326 handhelds): the
     import tomli as tomllib   # drop-in backport, installed by os/install.sh.
 
-TEMPLATE = '''# 승인된 계약 범위만 적으세요. 여기에 없는 대상은 코어가 차단합니다.
-name = "새 프로젝트"
+TEMPLATE = '''# 비워두면 자유 모드입니다: 범위 제한 없이 켜면 바로 씁니다.
+# 아래에 대상을 넣으면 그때부터 그 범위만 허용하고, 나머지는 코어가 차단합니다.
+# 보통은 손으로 고치지 말고 화면의 "승인 범위" 메뉴에서 설정하세요 — 이 파일이 자동으로 갱신됩니다.
+name = "FLIPFLOP"
 client = ""
-authorization = ""          # 계약/승인 문서 번호. 비어 있으면 네트워크 모듈이 실행되지 않습니다.
+authorization = ""          # 계약/승인 문서 번호. 대상을 적을 땐 같이 채워두세요.
 start = {today}
 end = {end}
 
@@ -75,10 +78,21 @@ class Scope:
             devices={str(d) for d in raw.get("devices", [])},
         )
 
+    @property
+    def free(self) -> bool:
+        """No targets configured yet: run freely (self-check / lab) with no gate,
+        but still honour `exclude` and still write every action to the audit log.
+        Fill in any of networks/hosts/targets (via the "승인 범위" screen) and the
+        engagement becomes a strict, date-bounded, authorized scope."""
+        return not (self.networks or self.hosts or self.targets)
+
     def require_active(self, today: dt.date | None = None) -> None:
+        # Free mode runs unrestricted. A scoped engagement is gated by WHERE (the
+        # targets, enforced in check()) and WHEN (this date window); the
+        # authorization number is recorded and shown, not a hard gate.
+        if self.free:
+            return
         today = today or dt.date.today()
-        if not self.authorization:
-            raise ScopeError("authorization(승인 문서 번호)이 비어 있습니다")
         if self.start is None or self.end is None or not self.start <= today <= self.end:
             raise ScopeError(f"승인 기간이 아닙니다 ({self.start} ~ {self.end})")
 
@@ -91,6 +105,65 @@ class Scope:
         ip = _ip(address)
         if any(ip in net for net in self.exclude):
             raise ScopeError(f"{host} ({ip}): 제외 대상입니다")
+        if self.free:                 # no scope set: allow (exclude still applies above)
+            return
         if host.lower().rstrip(".") in self.hosts or any(ip in net for net in self.networks):
             return
         raise ScopeError(f"{host} ({ip}): 승인 범위 밖입니다")
+
+    # --- editing from the UI -------------------------------------------------
+
+    def add_target(self, text: str) -> str:
+        """Add one network/host/IP typed on the "승인 범위" screen. Returns a short
+        note on what it became. A CIDR or IP joins `networks`; anything else joins
+        `hosts` (and, either way, `targets` so it shows up in the ZERO/ONE menus)."""
+        text = text.strip()
+        if not text:
+            raise ValueError("빈 값입니다")
+        base = text.rstrip("/")
+        try:
+            net = ipaddress.ip_network(base, strict=False)   # CIDR, or a bare IP → /32
+            if net not in self.networks:
+                self.networks.append(net)
+            note = f"대역 {net} 추가"
+        except ValueError:
+            name = base.split("://")[-1].split("/")[0].split(":")[0].lower().rstrip(".")
+            if not name:
+                raise ValueError("호스트 이름이 비었습니다")
+            self.hosts.add(name)
+            note = f"호스트 {name} 추가"
+        if text not in self.targets:
+            self.targets.append(text)
+        return note
+
+    def add_exclude(self, text: str) -> str:
+        net = ipaddress.ip_network(text.strip(), strict=False)
+        if net not in self.exclude:
+            self.exclude.append(net)
+        return f"제외 {net} 추가"
+
+    def save(self, path: Path) -> None:
+        """Write the scope back to engagement.toml, so the UI never needs a text editor."""
+        def esc(s: object) -> str:
+            return str(s).replace("\\", "\\\\").replace('"', '\\"')
+
+        def arr(items: Iterable) -> str:
+            return "[" + ", ".join(f'"{esc(x)}"' for x in items) + "]"
+
+        start = self.start or dt.date.today()
+        end = self.end or (dt.date.today() + dt.timedelta(days=365))
+        path.write_text(
+            '# 화면의 "승인 범위" 메뉴에서 설정하면 이 파일이 자동으로 갱신됩니다.\n'
+            "# 전부 비어 있으면 자유 모드(범위 제한 없음). 대상을 넣으면 그 범위만 허용합니다.\n"
+            f'name = "{esc(self.name)}"\n'
+            f'client = "{esc(self.client)}"\n'
+            f'authorization = "{esc(self.authorization)}"\n'
+            f"start = {start}\n"
+            f"end = {end}\n\n"
+            f"networks = {arr(str(n) for n in self.networks)}\n"
+            f"hosts = {arr(sorted(self.hosts))}\n"
+            f"exclude = {arr(str(n) for n in self.exclude)}\n"
+            f"targets = {arr(self.targets)}\n"
+            f"devices = {arr(sorted(self.devices))}\n"
+            f"max_connections_per_second = {int(self.rate)}\n",
+            encoding="utf-8")

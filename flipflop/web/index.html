@@ -29,6 +29,8 @@ button:focus-visible{outline:3px solid var(--dark);outline-offset:-8px}
 .back{position:absolute;right:4px;bottom:0;width:62px;height:62px;border-radius:50%;background:var(--dark);color:#fff}
 .back:focus-visible{outline-color:var(--lit)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.kb{display:none;width:100%;margin:12px 0 2px;padding:10px 12px;border:0;border-radius:9px;background:var(--lit);color:var(--dark);font:600 16px/1.2 ui-monospace,monospace;outline:none}
+.kb.on{display:block}
 @media (orientation:landscape){
 main{flex-direction:row;align-items:center}
 .glass{flex:0 1 min(62%,130vh)}
@@ -40,7 +42,7 @@ main{flex-direction:row;align-items:center}
 </head>
 <body>
 <main>
-<div class="glass"><canvas id="lcd" width="256" height="144" role="img" aria-label="기기 화면"></canvas><p><span>FLIPFLOP</span><span id="state" role="status"></span></p></div>
+<div class="glass"><canvas id="lcd" width="256" height="144" role="img" aria-label="기기 화면"></canvas><p><span>FLIPFLOP</span><span id="state" role="status"></span></p><input id="kb" class="kb" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="여기를 눌러 입력 · Enter 실행" aria-label="입력"></div>
 <div class="pad">
 <div class="ring">
 <button data-key="up" aria-label="위"><i></i></button><button data-key="right" aria-label="오른쪽"><i></i></button>
@@ -56,7 +58,8 @@ const token = location.hash.slice(1), $ = id => document.getElementById(id);
 const ctx = $("lcd").getContext("2d"), image = ctx.createImageData(256, 144), out = new Uint32Array(image.data.buffer);
 const toLut = p => p.map(c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; });
 let colors = toLut(__PALETTE__), paletteKey = "";
-let last = "", timer, seq = 0, typing = false;
+let last = "", timer, seq = 0, typing = false, kbPrev = "";
+const kb = $("kb");
 async function call(path, method, body) {
   clearTimeout(timer);
   const id = ++seq;
@@ -78,7 +81,15 @@ async function call(path, method, body) {
   timer = setTimeout(() => call("/api/screen", "GET"), wait);
 }
 function draw(s) {
+  const wasTyping = typing;
   typing = !!s.typing;
+  if (typing && !wasTyping) {               // a text page opened: show the real keyboard
+    kb.value = s.edit || ""; kbPrev = kb.value;
+    kb.classList.add("on");
+    try { kb.focus(); } catch (e) {}        // desktop opens it; phones need a tap on the field
+  } else if (!typing && wasTyping) {
+    kb.classList.remove("on"); kb.blur(); kbPrev = "";
+  }
   const key = s.palette ? s.palette.join() : "";
   if (key && key !== paletteKey) { colors = toLut(s.palette); paletteKey = key; last = ""; }
   if (s.frame === last) return;
@@ -91,15 +102,29 @@ function draw(s) {
 const press = key => call("/api/key/" + key, "POST");
 const type = s => call("/api/text", "POST", s);
 document.querySelectorAll("button").forEach(b => b.onclick = () => press(b.dataset.key));
+// The native field is the source of truth for the line; send only what changed.
+function kbSync(cur) {
+  let i = 0, m = Math.min(kbPrev.length, cur.length);
+  while (i < m && kbPrev[i] === cur[i]) i++;
+  const msg = "\b".repeat(kbPrev.length - i) + cur.slice(i);
+  kbPrev = cur;
+  if (msg) type(msg);
+}
+kb.addEventListener("input", () => {
+  if (kb.value.includes("\n")) {            // some phone keyboards insert a newline on Go
+    kbSync(kb.value.replace(/\n/g, ""));
+    kb.value = ""; kbPrev = ""; return type("\n");
+  }
+  kbSync(kb.value);
+});
+kb.addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); kb.value = ""; kbPrev = ""; type("\n"); }
+  else if (e.key === "Tab") { e.preventDefault(); }
+});
 const keys = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Escape: "back", Backspace: "back"};
 addEventListener("keydown", e => {
+  if (document.activeElement === kb) return;   // the text field owns its own keys
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (typing) {                       // a page is taking typed text: route the keyboard to it
-    if (e.key === "Enter") { e.preventDefault(); return type("\n"); }
-    if (e.key === "Tab") { e.preventDefault(); return type("\t"); }
-    if (e.key === "Backspace") { e.preventDefault(); return type("\b"); }
-    if (e.key.length === 1) { e.preventDefault(); return type(e.key); }
-  }                                   // arrows/Escape fall through: on-screen keyboard still works
   const key = keys[e.key] || (e.key === "Enter" && e.target === document.body && "ok");
   if (key) { e.preventDefault(); press(key); }
 });

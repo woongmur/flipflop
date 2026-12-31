@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import pkgutil
+import shutil
 import socket
 import threading
 import time
@@ -17,6 +18,24 @@ from urllib.parse import urlsplit
 
 from .audit import AuditLog
 from .scope import TEMPLATE, Scope, ScopeError
+
+# Demo captures shipped with FLIPFLOP, so the ZERO modules have something to open
+# the moment you turn it on. Seeded into an empty captures/ folder on first run.
+SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+
+
+def _seed_samples(captures: Path) -> None:
+    if not SAMPLES.is_dir():
+        return
+    captures.mkdir(parents=True, exist_ok=True)
+    if any(captures.iterdir()):          # only seed an empty folder; never overwrite
+        return
+    for src in SAMPLES.iterdir():
+        if src.is_file():
+            try:
+                shutil.copy2(src, captures / src.name)
+            except OSError:
+                pass
 
 SEVERITIES = ("high", "medium", "low", "info")
 MAX_CAPTURE = 5 * 1024 * 1024
@@ -136,15 +155,16 @@ class Engagement:
         self.scope = Scope.load(self.root / "engagement.toml")
         self.audit = AuditLog(self.root / "audit.jsonl")
         self.captures = self.root / "captures"
+        _seed_samples(self.captures)
 
     @staticmethod
     def init(root: Path) -> Path:
         root = Path(root)
-        (root / "captures").mkdir(parents=True, exist_ok=True)
+        _seed_samples(root / "captures")
         today = dt.date.today()
         path = root / "engagement.toml"
         with path.open("x", encoding="utf-8") as fh:
-            fh.write(TEMPLATE.format(today=today, end=today + dt.timedelta(days=14)))
+            fh.write(TEMPLATE.format(today=today, end=today + dt.timedelta(days=365)))
         return path
 
     def capture_files(self, module: Module) -> list[Path]:
