@@ -21,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     gui = sub.add_parser("gui", help="가상 기기 창 (데스크탑 이미지용)")
     gui.add_argument("--fullscreen", action="store_true", help="전체 화면(키오스크)로 시작")
     sub.add_parser("tui", help="터미널 오퍼레이터 콘솔 (CLI)")
+    dash = sub.add_parser("dash", help="웹 오퍼레이터 대시보드 (PC·브라우저)")
+    dash.add_argument("--port", type=int, default=8770)
     sub.add_parser("init", help="프로젝트 폴더 만들기")
     sub.add_parser("list", help="모듈 목록")
     run = sub.add_parser("run", help="모듈 실행")
@@ -63,6 +65,12 @@ def _dispatch(args) -> int:
     if args.cmd == "tui":
         from .tui import run as run_tui
         run_tui(Engagement(args.engagement))
+        return 0
+    if args.cmd == "dash":
+        from .dashboard import make_server
+        server, url = make_server(Engagement(args.engagement), args.port)
+        print(f"오퍼레이터 대시보드: {url}  (브라우저 풀스크린 권장)", flush=True)
+        server.serve_forever()
         return 0
     if args.cmd in ("web", "fb", "gui"):
         from .device import Device

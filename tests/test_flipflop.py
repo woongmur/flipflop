@@ -860,6 +860,37 @@ class SetupAndLiveTests(Base):
             for cmd in ("help", "status", "scope", "hw", "audit", "findings", "nope"):
                 self.assertTrue(tui.dispatch(eng, cmd))            # others continue, no crash
 
+    def test_dashboard_server_token_and_api(self):
+        import json as J
+        import re
+        import threading
+        import urllib.error
+        import urllib.request
+        self.eng()
+        from flipflop.core import Engagement
+        from flipflop.dashboard import make_server
+        server, _ = make_server(Engagement(self.root), port=0)   # ephemeral port
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            html = urllib.request.urlopen(base + "/").read().decode()
+            tok = re.search(r'TOKEN="([^"]+)"', html).group(1)
+            with self.assertRaises(urllib.error.HTTPError) as cm:                # no token
+                urllib.request.urlopen(base + "/api/state")
+            self.assertEqual(cm.exception.code, 403)
+            req = urllib.request.Request(base + "/api/state", headers={"X-Token": tok})
+            data = J.loads(urllib.request.urlopen(req).read())                   # live snapshot
+            self.assertIn("hardware", data)
+            self.assertEqual(data["scope"]["name"], "t")
+            req = urllib.request.Request(base + "/api/action", data=b'{"name":"nope"}',
+                                         headers={"X-Token": tok, "Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as cm:                # unknown action
+                urllib.request.urlopen(req)
+            self.assertEqual(cm.exception.code, 400)
+        finally:
+            server.shutdown()
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

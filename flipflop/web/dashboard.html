@@ -1,0 +1,151 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLIPFLOP · Operator</title>
+<style>
+:root{--bg:#070b0f;--pan:#0d141b;--pan2:#0f1822;--line:#1b2834;--mint:#35e0c2;--ink:#cfe8e2;--dim:#5f7a74;--amber:#ffb454;--red:#ff5d5d}
+*{box-sizing:border-box;margin:0;font-family:"DejaVu Sans Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+html,body{height:100%}
+body{background:radial-gradient(900px 500px at 80% -10%,rgba(53,224,194,.08),transparent),radial-gradient(700px 600px at -10% 110%,rgba(53,224,194,.05),transparent),var(--bg);color:var(--ink)}
+.top{height:54px;display:flex;align-items:center;gap:14px;padding:0 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0e1620,#0a1219)}
+.logo{font-weight:700;font-size:19px;letter-spacing:3px;color:var(--mint);text-shadow:0 0 14px rgba(53,224,194,.45)}
+.badge{font-size:11px;padding:4px 9px;border:1px solid #2b5360;color:var(--mint);border-radius:4px;letter-spacing:1px;background:rgba(53,224,194,.08)}
+.badge.ok{border-color:#2c5;color:#8f6;background:rgba(40,120,60,.12)}
+.badge.warn{border-color:#7a5b2a;color:var(--amber);background:rgba(255,180,84,.08)}
+.spacer{flex:1}.live{font-size:12px;color:var(--amber);display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 8px var(--amber);animation:p 1.4s infinite}
+@keyframes p{50%{opacity:.35}}.clock{font-size:13px;color:var(--dim)}
+.wrap{display:grid;grid-template-columns:186px 1fr 300px;height:calc(100% - 54px)}
+.nav{border-right:1px solid var(--line);padding:14px 10px;background:var(--pan);overflow:auto}
+.nav .sec{font-size:10px;color:var(--dim);letter-spacing:2px;margin:8px 8px 6px}
+.item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:7px;color:#9fb6b0;font-size:14px;cursor:pointer}
+.item .i{width:18px;text-align:center;opacity:.85}
+.item:hover{background:rgba(53,224,194,.06)}
+.item.on{background:linear-gradient(90deg,rgba(53,224,194,.16),rgba(53,224,194,.02));color:var(--mint);box-shadow:inset 2px 0 0 var(--mint)}
+.main{padding:18px 20px;overflow:auto}
+.crumb{font-size:12px;color:var(--dim);margin-bottom:8px}.crumb b{color:var(--mint)}
+.h{font-size:19px;font-weight:700;margin-bottom:14px;letter-spacing:.5px}
+.act{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.btn{font-size:13px;padding:9px 16px;border-radius:7px;border:1px solid #2b5360;background:rgba(53,224,194,.06);color:var(--mint);letter-spacing:.5px;cursor:pointer}
+.btn:hover{background:rgba(53,224,194,.14)}
+.btn.dev{border-color:#3a4652;color:var(--dim);background:transparent;cursor:not-allowed}
+.btn.p{background:var(--mint);color:#05231e;border-color:var(--mint);font-weight:700;box-shadow:0 0 16px rgba(53,224,194,.3)}
+select{background:#0f1822;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px;font-family:inherit}
+.card{background:var(--pan2);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--dim);font-weight:400;font-size:11px;letter-spacing:1px;padding:10px 14px;border-bottom:1px solid var(--line)}
+td{padding:10px 14px;border-bottom:1px solid #131e27}td.m{color:var(--mint)}
+.note{font-size:13px;color:var(--dim);padding:14px;border:1px dashed var(--line);border-radius:10px;margin-top:6px}
+.note b{color:var(--amber)}
+.msg{font-size:13px;margin-top:12px}.msg.e{color:var(--red)}.msg.k{color:var(--mint)}
+.spin{display:inline-block;color:var(--mint)}
+.right{border-left:1px solid var(--line);background:var(--pan);padding:14px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.pt{font-size:10px;letter-spacing:2px;color:var(--dim);margin-bottom:8px}
+.log{font-size:12px;line-height:1.85;max-height:300px;overflow:auto}
+.log .t{color:#3c5}.log .d{color:var(--dim)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--pan2);border:1px solid var(--line);border-radius:8px;padding:12px}
+.tile .n{font-size:24px;font-weight:700;color:var(--mint)}.tile .l{font-size:11px;color:var(--dim)}
+.hw{font-size:13px;line-height:2}.hw .o{color:var(--mint)}.hw .x{color:#3a4a46}
+</style></head><body>
+<div class="top">
+  <div class="logo">FLIPFLOP</div>
+  <div class="badge" id="authb">scope</div>
+  <div class="badge" id="scopeb">—</div>
+  <div class="spacer"></div>
+  <div class="live"><span class="dot"></span>LIVE</div>
+  <div class="clock" id="clock">—</div>
+</div>
+<div class="wrap">
+  <div class="nav" id="nav"></div>
+  <div class="main" id="main"></div>
+  <div class="right">
+    <div><div class="pt">AUDIT · LIVE</div><div class="log" id="log"></div></div>
+    <div><div class="pt">SESSION</div><div class="tiles">
+      <div class="tile"><div class="n" id="c_find">0</div><div class="l">findings</div></div>
+      <div class="tile"><div class="n" id="c_hw">0</div><div class="l">hardware</div></div>
+    </div></div>
+    <div><div class="pt">HARDWARE</div><div class="hw" id="hw"></div></div>
+  </div>
+</div>
+<script>
+const TOKEN="__TOKEN__";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api=(p,o={})=>fetch(p,Object.assign({headers:{'X-Token':TOKEN,'Content-Type':'application/json'}},o)).then(r=>r.json());
+let LAST={};
+const CATS={
+ "WiFi":{i:"📶",a:[{l:"AP 스캔",run:"wifi_scan"},{l:"크랙 · PMKID",dev:1},{l:"WPS · Pixie-Dust",dev:1}]},
+ "NFC":{i:"💳",a:[{l:"태그 읽기",run:"nfc_read"},{l:"복제 (HF/LF)",dev:1}]},
+ "무선":{i:"📡",a:[{l:"Sub-GHz 수신",run:"subghz_scan",freq:1},{l:"BLE 스캔",run:"ble_scan"},{l:"IR 수신·재전송",dev:1},{l:"플리퍼 캡처",dev:1}]},
+ "진단폰":{i:"📱",a:[{l:"안드로이드 루팅",dev:1},{l:"iOS 탈옥",dev:1}]},
+ "도구":{i:"🛠",a:[{l:"BadUSB (HID)",dev:1},{l:"CAN/OBD",dev:1},{l:"셸",dev:1}]},
+ "결과":{i:"📄",findings:1}
+};
+let CUR="WiFi";
+function drawNav(){
+ const n=document.getElementById('nav');
+ n.innerHTML='<div class="sec">OPERATIONS</div>'+
+  ["WiFi","NFC","무선","진단폰"].map(navItem).join('')+
+  '<div class="sec">SYSTEM</div>'+["도구","결과"].map(navItem).join('');
+ [...n.querySelectorAll('.item')].forEach(el=>el.onclick=()=>{CUR=el.dataset.k;drawNav();drawMain();});
+}
+const navItem=k=>`<div class="item ${k===CUR?'on':''}" data-k="${k}"><span class="i">${CATS[k].i}</span>${k}</div>`;
+function drawMain(){
+ const m=document.getElementById('main'),c=CATS[CUR];
+ let h=`<div class="crumb">${CUR}</div><div class="h">${esc(CUR)}</div>`;
+ if(c.findings){h+=findingsHtml();m.innerHTML=h;return;}
+ h+='<div class="act" id="act"></div>';
+ if(c.a.some(x=>x.freq))h+=`<div class="act"><select id="freq"><option>433.92M</option><option>315M</option><option>868.3M</option></select></div>`;
+ h+='<div id="out"></div>';m.innerHTML=h;
+ const act=document.getElementById('act');
+ c.a.forEach(x=>{
+  const b=document.createElement('div');
+  b.className='btn'+(x.dev?' dev':(x.run==='wifi_scan'||x.run==='subghz_scan'?' p':''));
+  b.textContent=(x.dev?'▤ ':'▶ ')+x.l;
+  if(x.dev)b.onclick=()=>document.getElementById('out').innerHTML=`<div class="note">이 동작은 <b>승인 대상 + 기기 화면</b>에서 실행합니다 (확인·audit). 대시보드는 리콘/분석 전용입니다.</div>`;
+  else b.onclick=()=>run(x);
+  act.appendChild(b);
+ });
+}
+function findingsHtml(){
+ const f=LAST.findings||[];
+ if(!f.length)return '<div class="note">아직 발견 사항이 없습니다.</div>';
+ return '<div class="card"><table><tr><th>심각도</th><th>제목</th><th>상세</th></tr>'+
+  f.map(x=>`<tr><td class="m">${esc(x.severity)}</td><td>${esc(x.title)}</td><td>${esc(x.detail||'')}</td></tr>`).join('')+'</table></div>';
+}
+function run(x){
+ const out=document.getElementById('out');
+ out.innerHTML=`<div class="msg"><span class="spin">◐</span> 실행 중…</div>`;
+ const body={name:x.run}; if(x.freq)body.freq=(document.getElementById('freq')||{}).value||"433.92M";
+ api('/api/action',{method:'POST',body:JSON.stringify(body)}).then(r=>{
+  if(!r.ok){out.innerHTML=`<div class="msg e">[!] ${esc(r.error)}</div>`;return;}
+  const res=r.result;let t='<div class="card"><table><tr>'+res.cols.map(c=>`<th>${esc(c)}</th>`).join('')+'</tr>';
+  (res.rows||[]).forEach(row=>{t+='<tr>'+res.cols.map(c=>`<td class="${c===res.cols[0]?'m':''}">${esc(row[c]??'')}</td>`).join('')+'</tr>';});
+  if(!res.rows.length)t+=`<tr><td colspan="${res.cols.length}" style="color:var(--dim)">(결과 없음)</td></tr>`;
+  t+='</table></div>';
+  out.innerHTML=`<div class="msg k">[+] ${esc(res.title)}</div>`+t;
+  poll();
+ }).catch(e=>out.innerHTML=`<div class="msg e">[!] ${esc(e)}</div>`);
+}
+function poll(){
+ api('/api/state').then(s=>{
+  LAST=s;const sc=s.scope;
+  const ab=document.getElementById('authb');
+  if(sc.in_window){ab.textContent='● AUTHORIZED';ab.className='badge ok';}
+  else if(sc.free){ab.textContent='자유 모드';ab.className='badge warn';}
+  else{ab.textContent='기간 아님';ab.className='badge warn';}
+  document.getElementById('scopeb').textContent='scope: '+sc.name+(sc.auth?' · '+sc.auth:'');
+  document.getElementById('c_find').textContent=s.counts.findings;
+  document.getElementById('c_hw').textContent=s.counts.hardware;
+  document.getElementById('log').innerHTML=(s.audit||[]).slice().reverse().map(e=>{
+   const d=Object.entries(e.data||{}).map(([k,v])=>k+'='+v).join(' ');
+   return `<div><span class="d">${esc(e.t)}</span> <span class="t">${esc(e.event)}</span> <span class="d">${esc(d)}</span></div>`;
+  }).join('')||'<div class="d">기록 없음</div>';
+  document.getElementById('hw').innerHTML=Object.entries(s.hardware).map(([k,v])=>
+   `<div class="${v?'o':'x'}">${v?'●':'○'} ${esc(s.hardware_labels[k])}</div>`).join('');
+  if(CATS[CUR].findings)drawMain();
+ }).catch(()=>{});
+}
+function tick(){document.getElementById('clock').textContent=new Date().toLocaleString('sv').slice(0,19);}
+drawNav();drawMain();poll();tick();setInterval(poll,3000);setInterval(tick,1000);
+</script>
+</body></html>
