@@ -9,6 +9,7 @@ framework, and libnfc only speaks to USB/UART readers, not the phone's chip.
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -70,6 +71,74 @@ def _parse(text: str) -> Tag | None:
     detail.append(f"{len(octets)}바이트 UID")
     kind = (kind or "NFC 태그") + (f" · {guess}" if guess else "")
     return Tag(":".join(b.upper() for b in octets), kind, detail)
+
+
+def _tool(*names: str) -> str | None:
+    for n in names:
+        found = shutil.which(n)
+        if found:
+            return found
+    return None
+
+
+def recover_and_dump(path: str, timeout: int = 180) -> tuple[int, int]:
+    """MIFARE Classic: recover the sector keys with mfoc and dump every block to
+    `path` (a .mfd file). Returns (recovered_sectors, total_sectors).
+
+    Authorized use only — recovering another card's keys is an attack on the
+    card, so the device logs it. Works on MIFARE Classic (broken CRYPTO1); a
+    DESFire/AES card will simply yield no keys and raise NfcError.
+    """
+    mfoc = _tool("mfoc")
+    if not mfoc:
+        raise NfcError("mfoc가 없습니다. 'apt install mfoc' (PC·파이) 후 다시 시도하세요.")
+    try:
+        done = _run([mfoc, "-O", path], timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise NfcError("키 복구 시간 초과 — 카드를 리더에 붙인 채로 다시 시도하세요.") from None
+    except OSError as exc:
+        raise NfcError(str(exc)) from None
+    text = f"{done.stdout}\n{done.stderr}"
+    low = text.lower()
+    if "no nfc device" in low or "unable to open" in low:
+        raise NfcError("NFC 리더를 찾지 못했습니다. PN532/ACR122U USB 리더를 연결하세요.")
+    if "no mifare classic" in low or "not a mifare" in low:
+        raise NfcError("MIFARE Classic 카드가 아닙니다 (DESFire/AES 등은 키 복구 불가).")
+    total = len(re.findall(r"(?mi)^\s*Sector\s+\d+", text)) or 16
+    found = len(re.findall(r"(?i)found\s+key", text))
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        raise NfcError("키를 복구하지 못했습니다 — 기본키가 아닌 카드이거나 읽기가 불안정했습니다.")
+    return found, total
+
+
+def write_clone(path: str, timeout: int = 90) -> None:
+    """Write a dump (`path`, a .mfd) onto a 'magic' gen1a card whose UID block is
+    writable, with nfc-mfclassic. Raises NfcError on failure.
+
+    Needs a magic/UID-changeable card — a normal card's block 0 (the UID) is
+    read-only. Authorized use only; the device logs the write.
+    """
+    exe = _tool("nfc-mfclassic")
+    if not exe:
+        raise NfcError("nfc-mfclassic이 없습니다. 'apt install libnfc-bin' 후 다시 시도하세요.")
+    if not os.path.exists(path):
+        raise NfcError(f"덤프 파일이 없습니다: {path}")
+    # W = write card (incl. block 0), a = key A, u = unlocked/magic card.
+    try:
+        done = _run([exe, "W", "a", "u", path, path], timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise NfcError("쓰기 시간 초과 — 매직카드를 리더에 붙인 채로 다시 시도하세요.") from None
+    except OSError as exc:
+        raise NfcError(str(exc)) from None
+    text = f"{done.stdout}\n{done.stderr}"
+    low = text.lower()
+    if done.returncode == 0 and ("written" in low or "done" in low):
+        return
+    if "no nfc device" in low or "unable to open" in low:
+        raise NfcError("NFC 리더를 찾지 못했습니다.")
+    if "unlock" in low or "magic" in low or "block 0" in low:
+        raise NfcError("매직카드(UID 변경형 gen1a)가 아닌 것 같습니다 — 복제용 매직카드를 쓰세요.")
+    raise NfcError("쓰기 실패 — 매직카드 여부와 카드 접촉을 확인하세요.")
 
 
 def read_tag(timeout: int = 20) -> Tag | None:
