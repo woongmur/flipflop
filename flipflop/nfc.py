@@ -1,14 +1,18 @@
-"""Live NFC read for the PC and Pi builds: tap a tag on a USB reader.
+"""Live NFC/RFID read for the PC and Pi builds: tap a tag on a reader.
 
-Drives a USB NFC reader (PN532, ACR122U, …) through libnfc's command-line tools
-(``nfc-poll`` / ``nfc-list``), so there is no Python dependency to install — just
-``libnfc-bin`` and a reader. Returns the tag's UID and a best-effort type guess.
+Universal across both common frequencies. 13.56 MHz (HF) runs through libnfc's
+command-line tools (``nfc-poll`` / ``nfc-list``) on a USB reader (PN532, ACR122U,
+…); 125 kHz (LF, old EM4100 / HID Prox fobs) runs through an RDM6300-style serial
+module read with termios. ``read_any`` tries whichever readers are attached, so
+there is nothing to configure — plug in one or both. No Python dependency beyond
+the stdlib: just ``libnfc-bin`` for HF, and a serial 125 kHz module for LF.
 
 Phones cannot use this: Android locks the built-in NFC behind its own app-only
 framework, and libnfc only speaks to USB/UART readers, not the phone's chip.
 """
 from __future__ import annotations
 
+import glob
 import os
 import re
 import shutil
@@ -165,3 +169,140 @@ def read_tag(timeout: int = 20) -> Tag | None:
             return tag
         time.sleep(0.3)
     return None
+
+
+# --------------------------------------------------------------------------
+# 125 kHz (LF) reader — EM4100 via an RDM6300-style UART module.
+#
+# 13.56 MHz (PN532) and 125 kHz are different radios, so a low-frequency card
+# (old EM4100 / HID Prox fobs) needs its own reader. RDM6300 streams the tag ID
+# over a 9600-baud serial line; we read it with termios only (no pyserial), so
+# the stdlib-only rule still holds. This is read/identify only — writing a 125
+# kHz card needs a T5577-capable writer, which is a separate module.
+# Pin the device with FLIPFLOP_LF_DEV if auto-detection picks the wrong port.
+# --------------------------------------------------------------------------
+def _lf_candidates() -> list[str]:
+    found = glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*")
+    found += ["/dev/serial0", "/dev/ttyAMA0", "/dev/ttyS0"]
+    return [d for d in sorted(set(found)) if os.path.exists(d)]
+
+
+def lf_device() -> str | None:
+    """The serial port of a 125 kHz reader, or None if none is attached."""
+    env = os.environ.get("FLIPFLOP_LF_DEV")
+    if env:
+        return env if os.path.exists(env) else None
+    cands = _lf_candidates()
+    return cands[0] if cands else None
+
+
+def _parse_lf(buf: bytearray) -> Tag | None:
+    """Pull one EM4100 frame out of `buf`: 0x02 + 10 hex (5 data bytes) +
+    2 hex XOR checksum + 0x03. Consumes what it reads; returns None for none."""
+    while True:
+        i = buf.find(2)                              # STX
+        if i < 0:
+            del buf[:max(0, len(buf) - 1)]           # keep at most a stray byte
+            return None
+        if len(buf) < i + 14:
+            del buf[:i]                              # drop leading garbage, keep partial
+            return None
+        frame = bytes(buf[i:i + 14])
+        del buf[:i + 1]                              # consume through this STX
+        if frame[13] != 3:                           # ETX misaligned -> resync
+            continue
+        try:
+            data = bytes.fromhex(frame[1:11].decode("ascii"))
+            checksum = int(frame[11:13].decode("ascii"), 16)
+        except (ValueError, UnicodeDecodeError):
+            continue
+        x = 0
+        for b in data:
+            x ^= b
+        if x != checksum:
+            continue
+        uid = ":".join(f"{b:02X}" for b in data)
+        return Tag(uid, "EM4100 (125kHz LF)",
+                   ["주파수: 125kHz (LF)", "읽기 전용 — 복제엔 T5577 라이터 필요"])
+
+
+def read_lf(timeout: int = 8) -> Tag | None:
+    """Wait up to `timeout` s for a 125 kHz tag. None if the reader is there but
+    no tag was presented; NfcError if there is no 125 kHz reader."""
+    import termios
+    dev = lf_device()
+    if not dev:
+        raise NfcError("125kHz 리더가 없습니다 (RDM6300 등 연결, 또는 FLIPFLOP_LF_DEV 지정).")
+    try:
+        fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOCTTY", 0))
+    except OSError as exc:
+        raise NfcError(f"125kHz 리더를 열 수 없습니다: {exc}") from None
+    try:
+        try:
+            a = termios.tcgetattr(fd)
+            a[0] = termios.IGNPAR                                  # iflag
+            a[1] = 0                                               # oflag
+            a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL    # cflag
+            a[3] = 0                                               # lflag
+            a[4] = termios.B9600                                   # ispeed
+            a[5] = termios.B9600                                   # ospeed
+            termios.tcsetattr(fd, termios.TCSANOW, a)
+        except termios.error as exc:
+            raise NfcError(f"125kHz 포트 설정 실패: {exc}") from None
+        buf = bytearray()
+        deadline = time.monotonic() + max(2, timeout)
+        while time.monotonic() < deadline:
+            try:
+                chunk = os.read(fd, 64)
+            except BlockingIOError:
+                chunk = b""
+            except OSError as exc:
+                raise NfcError(str(exc)) from None
+            if chunk:
+                buf += chunk
+                tag = _parse_lf(buf)
+                if tag:
+                    return tag
+            else:
+                time.sleep(0.05)
+        return None
+    finally:
+        os.close(fd)
+
+
+def readers() -> list[str]:
+    """Which frequencies have a reader attached: 'HF' (13.56), 'LF' (125k)."""
+    present = []
+    if _tool("nfc-poll", "nfc-list"):
+        present.append("HF")
+    if lf_device():
+        present.append("LF")
+    return present
+
+
+def read_any(timeout: int = 20) -> Tag | None:
+    """Universal read: try every reader present — 13.56 MHz (PN532) first, then
+    125 kHz — and return the first tag. None if readers are there but no tag was
+    tapped; NfcError only if no reader is attached at all."""
+    present = readers()
+    if not present:
+        raise NfcError("리더가 없습니다 — 13.56MHz(PN532) 또는 125kHz 모듈을 연결하세요.")
+    each = max(4, timeout // len(present))
+    errors = []
+    if "HF" in present:
+        try:
+            tag = read_tag(timeout=each)
+            if tag:
+                return tag
+        except NfcError as exc:
+            errors.append(str(exc))
+    if "LF" in present:
+        try:
+            tag = read_lf(timeout=each)
+            if tag:
+                return tag
+        except NfcError as exc:
+            errors.append(str(exc))
+    if errors and len(errors) == len(present):       # every reader failed
+        raise NfcError(" / ".join(errors))
+    return None                                      # readers ok, just no tag

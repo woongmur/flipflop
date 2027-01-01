@@ -717,6 +717,32 @@ class SetupAndLiveTests(Base):
             nfc.write_clone(dump.name)
         os.unlink(dump.name)
 
+    def test_nfc_lf_parse_and_read_any(self):
+        from flipflop import nfc
+        # EM4100 frame: STX + 10 hex (5 bytes) + 2 hex XOR + ETX
+        data = [0x12, 0x34, 0x56, 0x78, 0x9A]
+        x = 0
+        for b in data:
+            x ^= b
+        frame = bytearray(b"\x02" + b"123456789A" + f"{x:02X}".encode() + b"\x03")
+        tag = nfc._parse_lf(frame)
+        self.assertEqual(tag.uid, "12:34:56:78:9A")
+        self.assertIn("125kHz", tag.kind)
+        self.assertIsNone(nfc._parse_lf(bytearray(b"\x02garbage")))      # incomplete -> None
+        # read_any routing across the two readers
+        with mock.patch("flipflop.nfc.readers", return_value=[]), \
+             self.assertRaises(nfc.NfcError):                            # nothing attached
+            nfc.read_any()
+        with mock.patch("flipflop.nfc.readers", return_value=["HF"]), \
+             mock.patch("flipflop.nfc.read_tag",
+                        return_value=nfc.Tag("AA", "MIFARE Classic 1K")):
+            self.assertEqual(nfc.read_any().uid, "AA")                   # HF hit
+        with mock.patch("flipflop.nfc.readers", return_value=["HF", "LF"]), \
+             mock.patch("flipflop.nfc.read_tag", return_value=None), \
+             mock.patch("flipflop.nfc.read_lf",
+                        return_value=nfc.Tag("12:34", "EM4100 (125kHz LF)")):
+            self.assertIn("125kHz", nfc.read_any().kind)                 # HF empty -> LF
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

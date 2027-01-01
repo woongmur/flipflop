@@ -576,7 +576,7 @@ class Device:
 
         def work() -> Page:
             try:
-                tag = nfc.read_tag(timeout=20)
+                tag = nfc.read_any(timeout=20)     # 13.56MHz + 125kHz, 붙은 리더 자동 사용
             except nfc.NfcError as exc:
                 return Notice("라이브 NFC", "card", "읽을 수 없습니다", str(exc))
             if tag is None:

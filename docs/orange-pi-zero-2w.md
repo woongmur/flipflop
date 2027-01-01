@@ -15,7 +15,8 @@
 | 부품 | 선택 | 대략가 | 링크(알리 검색 — 상시 재고) |
 |---|---|---|---|
 | **Orange Pi Zero 2W** | 1GB면 충분(2GB 여유) | ₩22,000~30,000 | <https://www.aliexpress.com/w/wholesale-orange-pi-zero-2w.html> |
-| **PN532 NFC 모듈** | I2C/SPI 버전 | ₩6,000~10,000 | <https://www.aliexpress.com/w/wholesale-pn532-nfc-module.html> |
+| **PN532 NFC 모듈** | 13.56MHz(HF) · I2C/SPI/USB 버전 | ₩6,000~10,000 | <https://www.aliexpress.com/w/wholesale-pn532-nfc-module.html> |
+| 125kHz 모듈 *(선택)* | 구형 LF 카드(EM4100/HID)까지 범용으로 | ₩3,000~5,000 | RDM6300 읽기: <https://www.aliexpress.com/w/wholesale-rdm6300-125khz.html> |
 | **화면 (택1)** | ⒜ 작은 **HDMI** LCD(쉬움) / ⒝ **SPI** TFT(쌈, 설정 어려움) | ₩10,000~22,000 | HDMI: <https://www.aliexpress.com/w/wholesale-mini-hdmi-lcd-display.html> · SPI: <https://www.aliexpress.com/w/wholesale-ili9341-spi-lcd.html> |
 | **택타일 버튼 6개** | 12mm 푸시버튼 | ₩2,000~4,000 | <https://www.aliexpress.com/w/wholesale-12mm-tactile-push-button.html> |
 | **점퍼선(암-암)** | 듀퐁 | ₩2,000 | <https://www.aliexpress.com/w/wholesale-dupont-jumper-wire.html> |
@@ -26,6 +27,9 @@
   "Orange Pi Zero 2W", "PN532", "ILI9341" 로 검색하세요(보통 알리보다 조금 비쌈).
 - Orange Pi Zero 2W 는 mini-HDMI 출력이라 **mini-HDMI→HDMI 케이블/젠더**가 필요할 수 있어요
   (HDMI 화면을 쓸 경우). 핀헤더 미납땜 버전이면 **핀헤더 납땜**이 필요합니다.
+- **NFC 범용**: PN532(13.56MHz)만으로 현대 출입카드 대부분 커버. 구형 125kHz 카드까지
+  하려면 RDM6300을 USB-UART로 꽂으세요 — FLIPFLOP이 자동으로 둘 다 씁니다. 포트를 잘못
+  잡으면 `FLIPFLOP_LF_DEV=/dev/ttyUSB0` 로 지정. (125kHz 복제는 T5577 라이터가 따로 필요)
 
 ---
 
