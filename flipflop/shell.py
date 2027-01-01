@@ -127,7 +127,7 @@ class Shell(Page):
             if key == "back":
                 self.on_exit()
             elif key == "up":
-                self.scroll = min(self.scroll + 1, max(0, len(self.out) - self._rows_shown()))
+                self.scroll = min(self.scroll + 1, self._max_scroll())
             elif key == "down":
                 self.scroll = max(self.scroll - 1, 0)
             elif key == "ok":
@@ -221,7 +221,7 @@ class Shell(Page):
 
     def _console_key(self, key: str) -> None:
         if key == "up":
-            self.scroll = min(self.scroll + 1, max(0, len(self.out) - self._rows_shown()))
+            self.scroll = min(self.scroll + 1, self._max_scroll())
         elif key == "down":
             self.scroll = max(self.scroll - 1, 0)
         elif key == "back":
@@ -235,6 +235,41 @@ class Shell(Page):
         if self.soft:
             return 9
         return 11 if self.mode == "console" else 5
+
+    @staticmethod
+    def _wrap_line(ln: str, width: int) -> list[str]:
+        """Break one output line into as many rows as it needs, by character, so
+        nothing is cut off at the right edge."""
+        if SMALL.width(ln) <= width:
+            return [ln]
+        rows, cur = [], ""
+        for ch in ln:
+            if SMALL.width(cur + ch) > width and cur:
+                rows.append(cur)
+                cur = ch
+            else:
+                cur += ch
+        rows.append(cur)
+        return rows
+
+    def _wrapped(self) -> list[str]:
+        width = WIDTH - 12
+        rows: list[str] = []
+        for ln in self.out:
+            rows.extend(self._wrap_line(ln, width))
+        return rows
+
+    def _max_scroll(self) -> int:
+        return max(0, len(self._wrapped()) - self._rows_shown())
+
+    @staticmethod
+    def _tail(font, text: str, width: int) -> str:
+        """Fit by dropping from the FRONT, so the end (what you are typing) shows."""
+        if font.width(text) <= width:
+            return text
+        while text and font.width("…" + text) > width:
+            text = text[1:]
+        return "…" + text
 
     def draw(self, c) -> None:
         title_bar(c, "셸", SMALL.fit(self.cwd, 150))
@@ -250,24 +285,25 @@ class Shell(Page):
                 c.text(8, y, SMALL.fit(m, WIDTH - 16), SMALL, PAPER if on else INK)
             return
         shown = self._rows_shown()
-        start = max(0, len(self.out) - shown - self.scroll)
+        disp = self._wrapped()
+        start = max(0, len(disp) - shown - self.scroll)
         y = 20
-        for ln in self.out[start:start + shown]:
-            c.text(6, y, SMALL.fit(ln, WIDTH - 12), SMALL, INK)
+        for ln in disp[start:start + shown]:
+            c.text(6, y, ln, SMALL, INK)
             y += 10
         if self.mode == "run":
             c.text(6, HEIGHT - 12, "실행 중…", SMALL, MID)
             return
         if self.soft:                         # real keyboard: prompt + hint, no on-screen keypad
             c.rbox(6, HEIGHT - 26, WIDTH - 12, 12, 3, LIGHT)
-            c.text(9, HEIGHT - 24, BODY.fit("$ " + self.line, WIDTH - 20), BODY, INK)
+            c.text(9, HEIGHT - 24, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
             c.text(6, HEIGHT - 12, SMALL.fit("키보드 입력 후 Enter · 위아래 스크롤 · ← 나가기", WIDTH - 12), SMALL, MID)
             return
         if self.mode == "console":
             c.text(6, HEIGHT - 12, "위아래 스크롤 · OK 입력 · ← 나가기", SMALL, MID)
             return
         c.rbox(6, 72, WIDTH - 12, 12, 3, LIGHT)
-        c.text(9, 74, BODY.fit("$ " + self.line, WIDTH - 20), BODY, INK)
+        c.text(9, 74, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
         self._draw_keyboard(c)
 
     def _draw_keyboard(self, c) -> None:
