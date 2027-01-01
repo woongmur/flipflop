@@ -743,6 +743,28 @@ class SetupAndLiveTests(Base):
                         return_value=nfc.Tag("12:34", "EM4100 (125kHz LF)")):
             self.assertIn("125kHz", nfc.read_any().kind)                 # HF empty -> LF
 
+    def test_can_parse_summarize_and_obd(self):
+        from flipflop import can
+        cid, data, ext = can.parse_frame("7DF#0201050000000000")
+        self.assertEqual((cid, ext), (0x7DF, False))
+        self.assertEqual(data, bytes.fromhex("0201050000000000"))
+        self.assertTrue(can.parse_frame("18DAF110#1122")[2])          # 29-bit extended id
+        with self.assertRaises(can.CanError):
+            can.parse_frame("no-hash")                                # missing '#'
+        with self.assertRaises(can.CanError):
+            can.parse_frame("7DF#ZZ")                                 # not hex
+        frames = [can.Frame(0x123, b"\x01"), can.Frame(0x123, b"\x02"), can.Frame(0x7E8, b"")]
+        self.assertEqual(can.summarize(frames)[0], ("123", 2))       # most frequent first
+        packed = can.CAN_FRAME.pack(0x7E8, 3, bytes([0x41, 0x0D, 0x28]) + b"\x00" * 5)
+        f = can._parse(packed)
+        self.assertEqual((f.id_hex(), f.data), ("7E8", bytes([0x41, 0x0D, 0x28])))
+        def fake_pid(iface, pid, timeout=1.0):
+            return {0x0D: bytes([40]), 0x0C: bytes([0x0F, 0xA0])}.get(pid)
+        with mock.patch("flipflop.can.obd_pid", side_effect=fake_pid):
+            vals = dict(can.obd_basics("vcan0"))
+        self.assertEqual(vals["속도"], "40 km/h")
+        self.assertEqual(vals["RPM"], str((0x0F * 256 + 0xA0) // 4))  # 1000
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

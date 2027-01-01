@@ -194,8 +194,99 @@ class Device:
     def _cat_tools(self) -> None:
         self._stack.append(Grid("도구", [
             ("ports", "셸", "기기에서 바로 명령 실행", self._shell),
+            ("usb", "CAN/OBD", "차량 버스 — 승인 프로젝트용", self._can),
             ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope)],
             self._stack.pop))
+
+    def _can(self) -> None:
+        from . import can
+        if not can.available():
+            self._stack.append(Notice("CAN/OBD", "usb", "리눅스 전용",
+                                      "SocketCAN은 파이·PC(리눅스)에서만 됩니다."))
+            return
+        ifaces = can.interfaces()
+        if not ifaces:
+            self._stack.append(Notice("CAN/OBD", "usb", "인터페이스 없음",
+                "USB-CAN 또는 MCP2515를 연결하고 can0를 올리세요 (docs/can-obd.md)."))
+            return
+        iface = ifaces[0]
+        self._stack.append(List(f"CAN · {iface}", [
+            ("eye", "버스 스니핑", "5초 수신 → ID 목록 (읽기)", lambda: self._can_sniff(iface)),
+            ("alert", "OBD 기본값", "속도·RPM·냉각수 조회 (읽기)", lambda: self._can_obd(iface)),
+            ("usb", "프레임 전송", "승인 대상에만 · ID#DATA", lambda: self._can_send(iface))],
+            iface))
+
+    def _can_sniff(self, iface: str) -> None:
+        from . import can
+        eng, running = self.eng, Running("CAN 스니핑", f"{iface} 5초 수신")
+
+        def work() -> Page:
+            try:
+                frames = can.sniff(iface, seconds=5)
+            except can.CanError as exc:
+                return Notice("CAN 스니핑", "usb", "실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("can_sniff", iface=iface, frames=str(len(frames)))
+                except OSError:
+                    pass
+            seen = can.summarize(frames)
+            if not seen:
+                return Notice("CAN 스니핑", "usb", "트래픽 없음",
+                              "버스가 조용하거나 비트레이트가 다릅니다 (500k/250k 확인).")
+            return List(f"CAN · {len(frames)}프레임",
+                        [("target", f"ID {cid}", f"{cnt}회", lambda: None)
+                         for cid, cnt in seen[:40]], f"{len(seen)} ID")
+
+        self._background(running, work)
+
+    def _can_obd(self, iface: str) -> None:
+        from . import can
+        eng, running = self.eng, Running("OBD-II", f"{iface} 조회")
+
+        def work() -> Page:
+            try:
+                vals = can.obd_basics(iface)
+            except can.CanError as exc:
+                return Notice("OBD-II", "usb", "실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("can_obd", iface=iface)
+                except OSError:
+                    pass
+            if not vals:
+                return Notice("OBD-II", "usb", "응답 없음",
+                              "OBD-II 미지원이거나 시동 OFF. 스니핑으로 원시 트래픽을 보세요.")
+            rows = []
+            for label, value in vals:
+                rows += [("label", label), ("body", value)]
+            return Text("OBD-II", rows, iface)
+
+        self._background(running, work)
+
+    def _can_send(self, iface: str) -> None:
+        from . import can
+
+        def submit(text: str) -> None:
+            self._stack.pop()                           # drop the keyboard
+            text = text.strip()
+            if not text:
+                return
+            try:
+                cid, data, ext = can.parse_frame(text)
+                can.send(iface, cid, data, ext=ext)
+            except can.CanError as exc:
+                self._stack.append(Notice("CAN 전송", "usb", "전송 실패", str(exc)))
+                return
+            if self.eng is not None:
+                try:
+                    self.eng.audit.write("can_send", iface=iface, frame=text)
+                except OSError:
+                    pass
+            self._stack.append(Notice("CAN 전송", "usb", "전송됨",
+                                      f"{text}\n승인 범위·정지 차량에서만 사용하세요."))
+
+        self._ask("CAN 전송", "ID#DATA (hex)", submit)
 
     def _cat_report(self) -> None:
         self._stack.append(Grid("결과", [
