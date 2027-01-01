@@ -112,6 +112,62 @@ sudo reboot
 
 ---
 
+## 7. 전체 조립 설계도 (모듈 연결)
+
+**핵심 원칙**: USB 포트가 적은 Zero 2W에서 충돌을 피하려고 — NFC는 I2C,
+Sub-GHz는 SPI, WiFi 어댑터만 USB로 — 나눠 꽂습니다. (플리퍼/LILYGO T-Embed도
+CC1101=SPI, PN532=I2C/SPI 로 같은 구조입니다.)
+
+### 블록 다이어그램
+```
+                    ┌─────────────────────────────┐
+   USB-C 전원 ──────┤ 5V PWR    Orange Pi Zero 2W  │
+   (보조배터리 2A+)  │           (Allwinner H618)    │
+                    │  USB-C(OTG)      26핀 헤더     │
+                    └──────┬──────────────┬─────────┘
+                           │       ┌──────┼──────┬────────┬────────┐
+          WiFi 모니터 ◄─USB┘    GPIO×6   I2C    SPI     GPIO×2   HDMI
+          어댑터(OTG 젠더)       6 버튼  PN532  CC1101  IR RX/TX  화면
+                               (→GND)  (NFC)  (Sub-G) (리모콘) (mini-HDMI)
+```
+
+### 모듈별 연결표
+| 모듈 | 인터페이스 | 선 연결 |
+|---|---|---|
+| **6 버튼** | GPIO | 버튼마다 한 다리→GPIO 6개, 다른 다리→GND (§4) |
+| **PN532 (NFC)** | **I2C** | VCC→3V3 · GND→GND · SDA→I2C-SDA · SCL→I2C-SCL (모듈 딥스위치를 I2C로) |
+| **CC1101 (Sub-GHz)** | **SPI** | VCC→3V3 · GND→GND · SCK→SPI-CLK · MOSI→MOSI · MISO→MISO · CSN→CE0 · GDO0→GPIO |
+| **IR 수신** | GPIO | VCC→3V3 · GND→GND · OUT→GPIO |
+| **IR 송신(LED)** | GPIO | GPIO→트랜지스터→IR LED→GND (LED 직접구동 X, 전류 큼) |
+| **WiFi 모니터 어댑터** | USB | USB-C OTG 젠더/허브 → 데이터용 USB-C |
+| **화면** | HDMI | mini-HDMI (SPI 충돌 피하려 HDMI 권장) |
+| **전원** | USB-C | 전원용 USB-C ← 보조배터리(2A 이상) |
+
+정확한 핀 위치는 **Orange Pi Zero 2W 공식 핀아웃** + `gpioinfo` 로 확인(보드 핀번호 ≠ 커널 오프셋).
+
+### 설계 노트 (충돌 피하기)
+- **SPI는 CC1101 전용 추천** — SPI TFT 화면을 쓰면 CC1101과 SPI 버스를 나눠 써야 해
+  (CS만 분리) 복잡합니다. **화면을 HDMI로** 빼면 SPI를 CC1101이 독점 → 간단·안정.
+- **NFC는 I2C로** — PN532를 USB 대신 I2C로 붙이면 하나뿐인 USB를 WiFi 어댑터에 양보.
+  설치 후 `/etc/nfc/libnfc.conf` 에 `device.connstring = pn532_i2c:/dev/i2c-X` 한 줄 추가
+  (X는 `ls /dev/i2c-*`). `i2cdetect -y X` 로 `0x24` 가 잡히면 OK.
+- **전원** — WiFi 모니터 어댑터가 순간 전류를 크게 먹습니다. **2A+ 보조배터리** + 짧고 굵은 USB-C.
+- **USB 허브** — PN532까지 USB로 쓰려면 **USB-C OTG 허브(USB-A 2~3구)** 로 PN532+WiFi 동시.
+  I2C로 빼면 허브 없이도 됩니다.
+
+### 조립 순서 (한 단계씩 검증)
+1. 보드만 부팅 → SSH/콘솔 확인
+2. `sudo os/install.sh --buttons` → 화면+버튼 (§3~5)
+3. PN532(I2C) → `i2cdetect` · NFC 읽기/복제 확인  ← **여기까지 단계 0+1**
+4. WiFi 어댑터(USB) → `iw dev` · 모니터 모드 확인  (WiFi 크랙 단계)
+5. CC1101(SPI) → 수신 테스트  (Sub-GHz 단계)
+6. IR → 수신/송신  (선택)
+
+한 번에 다 붙이지 말고 **위 순서로 하나씩** 꽂고 확인하면 문제 잡기 쉽습니다.
+대부분 USB·I2C·SPI 꽂기라 **납땜은 버튼/IR 정도**만 필요합니다.
+
+---
+
 ## 문제 해결
 
 | 증상 | 확인 |
