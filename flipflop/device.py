@@ -188,8 +188,56 @@ class Device:
         self._stack.append(Grid("WiFi", [
             ("target", "정찰", "연결된 망을 훑어 호스트 찾기", self._recon),
             ("radio", "스캔", "둘레 AP 실시간 스캔 (PC·파이)", self._wifi),
-            ("eye", "주변 점검", "가짜 AP·위협 징후 (PC·파이)", self._guard)],
+            ("eye", "주변 점검", "가짜 AP·위협 징후 (PC·파이)", self._guard),
+            ("lock", "크랙(PMKID)", "WPA2 PMKID 캡처·크랙 (승인 대상)", self._wifi_crack)],
             self._stack.pop))
+
+    def _wifi_crack(self) -> None:
+        from . import wifi
+        eng, running = self.eng, Running("PMKID 캡처", "모니터 어댑터로 수신 (~25초)")
+
+        def work() -> Page:
+            try:
+                hashf, targets = wifi.capture_pmkid(seconds=25)
+            except wifi.WifiError as exc:
+                return Notice("PMKID", "lock", "캡처 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("wifi_pmkid_capture", count=str(len(targets)))
+                except OSError:
+                    pass
+            if not targets:
+                return Notice("PMKID", "lock", "수집된 PMKID 없음",
+                              "범위에 WPA2 AP가 있는지, 어댑터가 모니터 모드인지 확인하세요.")
+            return List("PMKID · 크랙",
+                        [("lock", essid or "(숨김)", bssid, lambda h=hashf: self._wifi_crack_run(h))
+                         for bssid, essid in targets[:30]], f"{len(targets)}개")
+
+        self._background(running, work)
+
+    def _wifi_crack_run(self, hashfile: str) -> None:
+        from . import wifi
+        eng, running = self.eng, Running("WPA 크랙", "사전 대입 중 (시간 걸릴 수 있음)")
+
+        def work() -> Page:
+            try:
+                cracked = wifi.crack(hashfile)
+            except wifi.WifiError as exc:
+                return Notice("WPA 크랙", "lock", "크랙 불가", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("wifi_crack", found=str(len(cracked)))
+                except OSError:
+                    pass
+            if not cracked:
+                return Notice("WPA 크랙", "lock", "비밀번호 못 찾음",
+                              "워드리스트에 없음 — 더 큰/맞춤 사전이 필요합니다.")
+            rows = []
+            for essid, pw in cracked:
+                rows += [("label", essid), ("body", pw)]
+            return Text("WPA 크랙 결과", rows, f"{len(cracked)}개")
+
+        self._background(running, work)
 
     def _cat_tools(self) -> None:
         self._stack.append(Grid("도구", [

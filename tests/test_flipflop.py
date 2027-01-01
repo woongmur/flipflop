@@ -765,6 +765,22 @@ class SetupAndLiveTests(Base):
         self.assertEqual(vals["속도"], "40 km/h")
         self.assertEqual(vals["RPM"], str((0x0F * 256 + 0xA0) // 4))  # 1000
 
+    def test_wifi_pmkid_parse_and_crack_guards(self):
+        from flipflop import wifi
+        self.assertEqual(wifi._mac("aabbccddeeff"), "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(wifi._essid("464c4950"), "FLIP")            # hex -> text
+        p = self.root / "cap.22000"
+        p.write_text(
+            "WPA*01*ab*aabbccddeeff*112233445566*464c4950*x\n"
+            "WPA*01*cd*aabbccddeeff*112233445566*464c4950*x\n"       # dup -> deduped
+            "WPA*02*ef*001122334455*665544332211*6d796e6574*x\n")
+        self.assertEqual(wifi._parse_22000(str(p)),
+                         [("AA:BB:CC:DD:EE:FF", "FLIP"), ("00:11:22:33:44:55", "mynet")])
+        show = "WPA*01*x*aabbccddeeff*y*464c4950*z:hunter2\n"
+        self.assertEqual(wifi._parse_cracked(show), [("FLIP", "hunter2")])
+        with self.assertRaises(wifi.WifiError):
+            wifi.crack("/no/such/hash.22000")                        # no hash -> guarded
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [
