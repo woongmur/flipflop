@@ -178,7 +178,7 @@ class Device:
             self._stack.append(Grid("메뉴", [
                 ("radio", "WiFi", "정찰·스캔·주변 점검", self._cat_wifi),
                 ("card", "NFC", "태그 읽기·복제 (PC·파이)", self._nfc),
-                ("usb", "무선", "플리퍼 캡처 가져와 분석", self._pull),
+                ("usb", "무선", "플리퍼 캡처 · Sub-GHz", self._cat_radio),
                 ("phone", "진단폰", "루팅·탈옥 워크숍", self._phones),
                 ("ports", "도구", "셸·승인 범위", self._cat_tools),
                 ("file", "결과", "발견 사항·보고서", self._cat_report)],
@@ -236,6 +236,48 @@ class Device:
             for essid, pw in cracked:
                 rows += [("label", essid), ("body", pw)]
             return Text("WPA 크랙 결과", rows, f"{len(cracked)}개")
+
+        self._background(running, work)
+
+    def _cat_radio(self) -> None:
+        self._stack.append(Grid("무선", [
+            ("usb", "플리퍼 캡처", "USB로 .sub/.nfc/.ir 가져와 분석", self._pull),
+            ("radio", "Sub-GHz 수신", "433/868MHz 리모콘·센서 분석 (SDR)", self._subghz)],
+            self._stack.pop))
+
+    def _subghz(self) -> None:
+        from . import subghz
+        if not subghz.available():
+            self._stack.append(Notice("Sub-GHz", "radio", "SDR 도구 없음",
+                "rtl-sdr+rtl_433를 설치하고 RTL-SDR 동글을 연결하세요 (docs/subghz.md)."))
+            return
+        self._stack.append(List("Sub-GHz · 수신", [
+            ("radio", "433.92MHz", "20초 — 리모콘·센서 탐지", lambda: self._subghz_scan("433.92M")),
+            ("radio", "315MHz", "20초 — 북미 리모콘", lambda: self._subghz_scan("315M")),
+            ("radio", "868.3MHz", "20초 — 유럽 대역", lambda: self._subghz_scan("868.3M"))],
+            "RX"))
+
+    def _subghz_scan(self, freq: str) -> None:
+        from . import subghz
+        eng, running = self.eng, Running("Sub-GHz", f"{freq} 20초 수신")
+
+        def work() -> Page:
+            try:
+                events = subghz.scan(freq=freq, seconds=20)
+            except subghz.SubGhzError as exc:
+                return Notice("Sub-GHz", "radio", "수신 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("subghz_scan", freq=freq, hits=str(len(events)))
+                except OSError:
+                    pass
+            seen = subghz.summarize(events)
+            if not seen:
+                return Notice("Sub-GHz", "radio", "신호 없음",
+                              "주파수·안테나를 확인하거나 다시 시도하세요.")
+            return List(f"Sub-GHz · {freq}",
+                        [("target", label, f"{cnt}회", lambda: None) for label, cnt in seen[:40]],
+                        f"{len(seen)}종")
 
         self._background(running, work)
 

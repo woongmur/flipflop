@@ -781,6 +781,20 @@ class SetupAndLiveTests(Base):
         with self.assertRaises(wifi.WifiError):
             wifi.crack("/no/such/hash.22000")                        # no hash -> guarded
 
+    def test_subghz_parse_and_summarize(self):
+        from flipflop import subghz
+        lines = ('{"model":"Honeywell","id":123,"channel":1}\n'
+                 'not-json\n'
+                 '{"model":"Honeywell","id":123,"channel":1}\n'
+                 '{"model":"TPMS","id":"0xAB","button":2}\n')
+        evs = subghz._parse(lines)
+        self.assertEqual(len(evs), 3)
+        self.assertEqual((evs[0].model, evs[0].ident, evs[0].extra),
+                         ("Honeywell", "123", "channel=1"))
+        seen = dict(subghz.summarize(evs))
+        self.assertEqual(seen["Honeywell #123"], 2)                 # deduped+counted
+        self.assertIn("TPMS #0xAB", seen)
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [
