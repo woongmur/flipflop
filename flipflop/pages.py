@@ -162,7 +162,7 @@ class Grid(Page):
     Arrows move the selection, OK opens it, back (or left at the first column)
     leaves. It owns every key, so the device routes them all here."""
     capture_keys = True
-    COLS, VIS = 3, 2
+    COLS, VIS = 2, 2          # two big tiles across, M5shark-style
 
     def __init__(self, title: str, items: list[tuple], on_back: Callable[[], None], right: str = ""):
         self.title, self.items, self.on_back, self.right = title, items, on_back, right

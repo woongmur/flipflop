@@ -153,8 +153,9 @@ class ReconTests(Base):
     def test_recon_chooser_and_manual_entry(self):
         self.eng()
         dev = Device(self.root)
-        dev.press("down")                                # home -> menu
-        dev.press("ok")                                  # 라이브 정찰 -> chooser
+        dev.press("down")                                # home -> menu (WiFi)
+        dev.press("ok")                                  # -> WiFi 서브메뉴 (정찰)
+        dev.press("ok")                                  # 정찰 -> chooser
         chooser = dev._stack[-1]
         self.assertEqual([i[1] for i in chooser.items],
                          ["지금 네트워크 스캔", "승인 대역 전체", "IP 직접 입력"])
@@ -181,6 +182,7 @@ class ReconTests(Base):
         dev = Device(self.root)
         with mock.patch("flipflop.device._local_ipv4", return_value="192.168.50.10"):
             dev.press("down")
+            dev.press("ok")                              # WiFi 서브메뉴
             dev.press("ok")                              # chooser
             dev._stack[-1].pos = 0                        # 지금 네트워크 스캔
             dev.press("ok")
@@ -229,10 +231,13 @@ class ShellTests(Base):
         self.eng()
         dev = Device(self.root)
         self.assertFalse(dev.accepts_text())            # the home screen does not type
-        dev.press("down")
+        dev.press("down")                               # home -> menu
         menu = dev._stack[-1]
-        menu.pos = [i[1] for i in menu.items].index("셸")
-        dev.press("ok")
+        menu.pos = [i[1] for i in menu.items].index("도구")
+        dev.press("ok")                                 # -> 도구 서브메뉴
+        sub = dev._stack[-1]
+        sub.pos = [i[1] for i in sub.items].index("셸")
+        dev.press("ok")                                 # -> 셸
         self.assertTrue(dev.accepts_text())
         dev.type_text("echo hi")
         self.assertEqual(dev._stack[-1].line, "echo hi")
@@ -242,10 +247,13 @@ class ShellTests(Base):
     def test_shell_command_is_audited(self):
         self.eng()
         dev = Device(self.root)
-        dev.press("down")
+        dev.press("down")                               # home -> menu
         menu = dev._stack[-1]
-        menu.pos = [i[1] for i in menu.items].index("셸")
-        dev.press("ok")
+        menu.pos = [i[1] for i in menu.items].index("도구")
+        dev.press("ok")                                 # -> 도구 서브메뉴
+        sub = dev._stack[-1]
+        sub.pos = [i[1] for i in sub.items].index("셸")
+        dev.press("ok")                                 # -> 셸
         sh = dev._stack[-1]
         sh.line = "echo audited"
         sh._press("RUN")
@@ -443,7 +451,7 @@ class FrontEndTests(Base):
         err.exception.close()
         req = urllib.request.Request(base + "/api/key/down", method="POST", headers={"X-Token": token})
         with urllib.request.urlopen(req) as res:
-            self.assertIn("정찰", json.load(res)["text"])
+            self.assertIn("WiFi", json.load(res)["text"])   # home -> 메뉴 그리드 (pos0 WiFi)
 
     def test_web_typing_to_shell(self):
         self.eng()
@@ -465,9 +473,10 @@ class FrontEndTests(Base):
                 return json.load(res)
 
         self.assertFalse(get()["typing"])                   # home: no typing
-        post("/api/key/down")                               # -> menu grid (pos 0: 정찰)
-        post("/api/key/down")                               # grid: down moves a whole row -> pos 3 (NFC)
-        post("/api/key/right")                              # -> pos 4 (셸)
+        post("/api/key/down")                               # -> menu grid (pos 0: WiFi)
+        post("/api/key/down")                               # 2열: 한 줄씩 -> pos 2 (무선)
+        post("/api/key/down")                               # -> pos 4 (도구)
+        post("/api/key/ok")                                 # -> 도구 서브메뉴 (pos 0: 셸)
         self.assertTrue(post("/api/key/ok")["typing"])      # shell: typing on
         bare = urllib.request.Request(base + "/api/text", method="POST", data=b"x")
         with self.assertRaises(urllib.error.HTTPError) as err:

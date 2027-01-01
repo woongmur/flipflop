@@ -176,17 +176,32 @@ class Device:
     def _menu(self) -> None:
         if not self._broken():
             self._stack.append(Grid("메뉴", [
-                ("target", "정찰", "켜면 바로 연결된 네트워크를 훑어 호스트 찾기", self._recon),
-                ("radio", "와이파이", "둘레의 AP 실시간 스캔 (PC·파이)", self._wifi),
-                ("eye", "주변 점검", "둘레를 듣고 가짜 AP·위협 징후 찾기 (PC·파이)", self._guard),
-                ("card", "NFC", "USB 리더로 태그를 직접 탭해서 읽기 (PC·파이)", self._nfc),
-                ("ports", "셸", "기기에서 바로 명령 실행 (루트면 더 강력)", self._shell),
-                ("shield", "승인 범위", "화면에서 대상·기간 설정 (비우면 자유 모드)", self._scope),
-                ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
-                ("usb", "플리퍼", "USB로 캡처 파일 복사", self._pull),
-                ("phone", "진단폰", "USB로 연결된 폰 확인", self._phones),
-                ("file", "보고서", "report.md로 저장", self._report)],
+                ("radio", "WiFi", "정찰·스캔·주변 점검", self._cat_wifi),
+                ("card", "NFC", "태그 읽기·복제 (PC·파이)", self._nfc),
+                ("usb", "무선", "플리퍼 캡처 가져와 분석", self._pull),
+                ("phone", "진단폰", "루팅·탈옥 워크숍", self._phones),
+                ("ports", "도구", "셸·승인 범위", self._cat_tools),
+                ("file", "결과", "발견 사항·보고서", self._cat_report)],
                 self._stack.pop))
+
+    def _cat_wifi(self) -> None:
+        self._stack.append(Grid("WiFi", [
+            ("target", "정찰", "연결된 망을 훑어 호스트 찾기", self._recon),
+            ("radio", "스캔", "둘레 AP 실시간 스캔 (PC·파이)", self._wifi),
+            ("eye", "주변 점검", "가짜 AP·위협 징후 (PC·파이)", self._guard)],
+            self._stack.pop))
+
+    def _cat_tools(self) -> None:
+        self._stack.append(Grid("도구", [
+            ("ports", "셸", "기기에서 바로 명령 실행", self._shell),
+            ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope)],
+            self._stack.pop))
+
+    def _cat_report(self) -> None:
+        self._stack.append(Grid("결과", [
+            ("alert", "발견 사항", "지금까지 저장된 결과", self._findings),
+            ("file", "보고서", "report.md로 저장", self._report)],
+            self._stack.pop))
 
     def _recon(self) -> None:
         if self._broken():
