@@ -15,7 +15,7 @@ wall      = 2.4;     // side-wall thickness
 floor_t   = 2.0;     // bottom floor thickness
 lid_t     = 2.2;     // top lid thickness
 corner_r  = 6;       // outer corner radius
-depth     = 22;      // bottom-shell internal depth (board+battery) TBD
+depth     = 28;      // bottom-shell internal depth — roomy (board+screen+18650) TBD
 lip_h     = 6;       // lid lip that nests into the shell
 gap       = 0.35;    // print clearance
 
@@ -26,9 +26,11 @@ standoff_h= 4;
 standoff_d= 5.5;
 screw_d   = 2.4;     // M2.5 self-tapping
 
-// Screen: 3.5" HDMI LCD active glass (TBD)
-screen_w  = 70;
-screen_h  = 52;
+// Screen: 3.5" HDMI LCD (TBD) — window = active glass, module = PCB outline
+screen_w     = 73;   // active glass width  (the window)
+screen_h     = 49;   // active glass height (the window)
+screen_mod_w = 86;   // module/PCB outline — this sizes the internal bay
+screen_mod_h = 56;
 win_inset = 2;       // window opening is this much smaller than glass (bezel lip)
 
 // Buttons: 12 mm tactile caps
@@ -40,10 +42,10 @@ btn_play  = 0.6;     // hole clearance around cap
 gap_mid   = 12;      // space between screen zone and button zone
 
 /* ---------------- derived ---------------- */
-zone_screen_w = screen_w + 8;
-zone_btn_w    = btn_gap*2 + btn_d + 12;
+zone_screen_w = screen_mod_w + 6;                 // room for the whole module, not just glass
+zone_btn_w    = btn_gap*2 + btn_d + 14;
 inner_w = zone_screen_w + gap_mid + zone_btn_w;
-inner_h = max(screen_h, btn_gap*2 + btn_d) + 14;
+inner_h = max(screen_mod_h, btn_gap*2 + btn_d) + 16;
 outer_w = inner_w + 2*wall;
 outer_h = inner_h + 2*wall;
 
