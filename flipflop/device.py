@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import ipaddress
+import os
 import socket
 import subprocess
 import threading
@@ -242,8 +243,87 @@ class Device:
     def _cat_radio(self) -> None:
         self._stack.append(Grid("무선", [
             ("usb", "플리퍼 캡처", "USB로 .sub/.nfc/.ir 가져와 분석", self._pull),
-            ("radio", "Sub-GHz 수신", "433/868MHz 리모콘·센서 분석 (SDR)", self._subghz)],
+            ("radio", "Sub-GHz", "433/868MHz 리모콘·센서 (SDR)", self._subghz),
+            ("radio", "BLE 스캔", "주변 블루투스/BLE 기기 (읽기)", self._ble),
+            ("usb", "IR 리모콘", "적외선 수신·재전송", self._ir)],
             self._stack.pop))
+
+    def _ble(self) -> None:
+        from . import ble
+        if not ble.available():
+            self._stack.append(Notice("BLE", "radio", "도구 없음",
+                                      "bluetoothctl(bluez)를 설치하고 어댑터를 켜세요."))
+            return
+        eng, running = self.eng, Running("BLE 스캔", "주변 기기 탐색 (~8초)")
+
+        def work() -> Page:
+            try:
+                devs = ble.scan(seconds=8)
+            except ble.BleError as exc:
+                return Notice("BLE", "radio", "스캔 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("ble_scan", count=str(len(devs)))
+                except OSError:
+                    pass
+            if not devs:
+                return Notice("BLE", "radio", "기기 없음", "주변에 광고 중인 BLE 기기가 없습니다.")
+            return List(f"BLE · {len(devs)}",
+                        [("radio", d.name or "(이름없음)", d.mac, lambda: None) for d in devs[:40]],
+                        f"{len(devs)}")
+
+        self._background(running, work)
+
+    def _ir(self) -> None:
+        from . import ir
+        if not ir.available():
+            self._stack.append(Notice("IR", "usb", "장치 없음",
+                                      "IR 수신/송신 모듈 + ir-ctl(v4l-utils)이 필요합니다."))
+            return
+        caps = ir.saved(str(self.eng.captures)) if self.eng is not None else []
+        items = [("alert", "새로 수신", "리모콘 버튼 캡처 (~8초)", self._ir_record)]
+        for p in caps[:20]:
+            items.append(("usb", os.path.basename(p), "재전송", lambda p=p: self._ir_replay(p)))
+        self._stack.append(List("IR 리모콘", items, f"{len(caps)}개"))
+
+    def _ir_record(self) -> None:
+        from . import ir
+        base = str(self.eng.captures) if self.eng is not None else "/tmp"
+        path = os.path.join(base, f"ir-{int(time.time())}.ir")
+        eng, running = self.eng, Running("IR 수신", "리모콘을 겨누고 버튼 누르기 (~8초)")
+
+        def work() -> Page:
+            try:
+                size = ir.record(path, seconds=8)
+            except ir.IrError as exc:
+                return Notice("IR 수신", "usb", "수신 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("ir_record", file=os.path.basename(path))
+                except OSError:
+                    pass
+            return Notice("IR 수신", "usb", "캡처 완료",
+                          f"{os.path.basename(path)} ({size}B)\n목록에서 재전송할 수 있어요.")
+
+        self._background(running, work)
+
+    def _ir_replay(self, path: str) -> None:
+        from . import ir
+        eng, running = self.eng, Running("IR 송신", "재전송 중")
+
+        def work() -> Page:
+            try:
+                ir.replay(path)
+            except ir.IrError as exc:
+                return Notice("IR 송신", "usb", "송신 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("ir_replay", file=os.path.basename(path))
+                except OSError:
+                    pass
+            return Notice("IR 송신", "usb", "전송됨", os.path.basename(path))
+
+        self._background(running, work)
 
     def _subghz(self) -> None:
         from . import subghz

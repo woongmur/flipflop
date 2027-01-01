@@ -795,6 +795,21 @@ class SetupAndLiveTests(Base):
         self.assertEqual(seen["Honeywell #123"], 2)                 # deduped+counted
         self.assertIn("TPMS #0xAB", seen)
 
+    def test_ble_and_ir_helpers(self):
+        from flipflop import ble, ir
+        devs = ble._parse_devices(
+            "Device AA:BB:CC:DD:EE:01 Galaxy Buds\n"
+            "not a device line\n"
+            "Device AA:BB:CC:DD:EE:02 \n")
+        self.assertEqual(len(devs), 2)
+        self.assertEqual((devs[0].mac, devs[0].name), ("AA:BB:CC:DD:EE:01", "Galaxy Buds"))
+        self.assertEqual(devs[1].name, "")                          # unnamed device kept
+        (self.root / "ir-1.ir").write_bytes(b"x")
+        (self.root / "ir-2.ir").write_bytes(b"y")
+        (self.root / "note.txt").write_text("no")
+        self.assertEqual([os.path.basename(p) for p in ir.saved(str(self.root))],
+                         ["ir-1.ir", "ir-2.ir"])                     # only .ir files
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [
