@@ -841,6 +841,25 @@ class SetupAndLiveTests(Base):
         self.assertTrue(any(os.path.basename(p) == "demo.txt"
                             for p in badusb.list_payloads()))                 # ships demo
 
+    def test_console_snapshot_and_tui_dispatch(self):
+        import contextlib
+        import io
+        self.eng()
+        from flipflop import console, tui
+        from flipflop.core import Engagement
+        eng = Engagement(self.root)
+        eng.audit.write("wifi_scan", count="3")
+        snap = console.snapshot(eng)
+        self.assertEqual(snap["scope"]["name"], "t")
+        self.assertEqual(len(snap["hardware"]), 8)                  # 8 capability slots
+        self.assertGreaterEqual(snap["counts"]["audit"], 1)
+        self.assertEqual(snap["audit"][-1]["event"], "wifi_scan")
+        sink = io.StringIO()
+        with contextlib.redirect_stdout(sink):                     # dispatch prints ANSI
+            self.assertFalse(tui.dispatch(eng, "quit"))            # quit stops the loop
+            for cmd in ("help", "status", "scope", "hw", "audit", "findings", "nope"):
+                self.assertTrue(tui.dispatch(eng, cmd))            # others continue, no crash
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

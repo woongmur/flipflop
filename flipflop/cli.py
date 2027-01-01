@@ -20,6 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("fb", help="리눅스 프레임버퍼 전체 화면 (핸드헬드 이미지용)")
     gui = sub.add_parser("gui", help="가상 기기 창 (데스크탑 이미지용)")
     gui.add_argument("--fullscreen", action="store_true", help="전체 화면(키오스크)로 시작")
+    sub.add_parser("tui", help="터미널 오퍼레이터 콘솔 (CLI)")
     sub.add_parser("init", help="프로젝트 폴더 만들기")
     sub.add_parser("list", help="모듈 목록")
     run = sub.add_parser("run", help="모듈 실행")
@@ -58,6 +59,10 @@ def _dispatch(args) -> int:
             raise ValueError("두 비밀번호가 다릅니다")
         secret.store(first)
         print("저장했습니다.")
+        return 0
+    if args.cmd == "tui":
+        from .tui import run as run_tui
+        run_tui(Engagement(args.engagement))
         return 0
     if args.cmd in ("web", "fb", "gui"):
         from .device import Device
