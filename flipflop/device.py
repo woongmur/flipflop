@@ -190,8 +190,56 @@ class Device:
             ("target", "정찰", "연결된 망을 훑어 호스트 찾기", self._recon),
             ("radio", "스캔", "둘레 AP 실시간 스캔 (PC·파이)", self._wifi),
             ("eye", "주변 점검", "가짜 AP·위협 징후 (PC·파이)", self._guard),
-            ("lock", "크랙(PMKID)", "WPA2 PMKID 캡처·크랙 (승인 대상)", self._wifi_crack)],
+            ("lock", "크랙(PMKID)", "WPA2 PMKID 캡처·크랙 (승인 대상)", self._wifi_crack),
+            ("lock", "WPS", "Pixie-Dust PIN 공격 (승인 대상)", self._wifi_wps)],
             self._stack.pop))
+
+    def _wifi_wps(self) -> None:
+        from . import wifi
+        eng, running = self.eng, Running("WPS 스캔", "WPS AP 탐색 (~15초)")
+
+        def work() -> Page:
+            try:
+                aps = wifi.wps_scan(seconds=15)
+            except wifi.WifiError as exc:
+                return Notice("WPS", "lock", "스캔 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("wps_scan", count=str(len(aps)))
+                except OSError:
+                    pass
+            if not aps:
+                return Notice("WPS", "lock", "WPS AP 없음",
+                              "WPS 켜진 AP가 안 보입니다 (어댑터 모니터 모드 확인).")
+            return List("WPS · Pixie-Dust",
+                        [("lock", essid or bssid, f"ch{ch} · {bssid}",
+                          lambda b=bssid, c=ch: self._wifi_wps_run(b, c))
+                         for bssid, ch, essid in aps[:30]], f"{len(aps)}개")
+
+        self._background(running, work)
+
+    def _wifi_wps_run(self, bssid: str, channel: str) -> None:
+        from . import wifi
+        eng, running = self.eng, Running("WPS Pixie", "PIN 계산 중 (최대 ~3분)")
+
+        def work() -> Page:
+            try:
+                res = wifi.wps_pixie(wifi._iw_iface(), bssid, channel)
+            except wifi.WifiError as exc:
+                return Notice("WPS Pixie", "lock", "실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("wps_crack", bssid=bssid)
+                except OSError:
+                    pass
+            rows = [("head", res.get("ssid") or bssid)]
+            if res.get("pin"):
+                rows += [("label", "WPS PIN"), ("body", res["pin"])]
+            if res.get("psk"):
+                rows += [("label", "WPA PSK"), ("body", res["psk"])]
+            return Text("WPS 결과", rows, bssid)
+
+        self._background(running, work)
 
     def _wifi_crack(self) -> None:
         from . import wifi

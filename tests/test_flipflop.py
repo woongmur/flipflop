@@ -781,6 +781,21 @@ class SetupAndLiveTests(Base):
         with self.assertRaises(wifi.WifiError):
             wifi.crack("/no/such/hash.22000")                        # no hash -> guarded
 
+    def test_wifi_wps_parse(self):
+        from flipflop import wifi
+        wash = ("BSSID               Ch  dBm  WPS  Lck  ESSID\n"
+                "------------------------------------------------\n"
+                "AA:BB:CC:DD:EE:FF    6  -50  2.0  No   My Home AP\n"
+                "11:22:33:44:55:66   11  -70  1.0  Yes  Cafe\n"
+                "garbage row\n")
+        aps = wifi._parse_wash(wash)
+        self.assertEqual(aps[0], ("AA:BB:CC:DD:EE:FF", "6", "My Home AP"))
+        self.assertEqual(aps[1], ("11:22:33:44:55:66", "11", "Cafe"))
+        res = wifi._parse_reaver("[+] WPS PIN: '12345670'\n[+] WPA PSK: 'secretpass'\n"
+                                 "[+] AP SSID: 'My Home AP'\n")
+        self.assertEqual((res["pin"], res["psk"], res["ssid"]),
+                         ("12345670", "secretpass", "My Home AP"))
+
     def test_subghz_parse_and_summarize(self):
         from flipflop import subghz
         lines = ('{"model":"Honeywell","id":123,"channel":1}\n'
