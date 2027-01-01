@@ -295,15 +295,15 @@ class Shell(Page):
             c.text(6, HEIGHT - 12, "실행 중…", SMALL, MID)
             return
         if self.soft:                         # real keyboard: prompt + hint, no on-screen keypad
-            c.rbox(6, HEIGHT - 26, WIDTH - 12, 12, 3, LIGHT)
-            c.text(9, HEIGHT - 24, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
+            c.rbox(6, HEIGHT - 27, WIDTH - 12, 14, 3, LIGHT)
+            c.text(9, HEIGHT - 26, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
             c.text(6, HEIGHT - 12, SMALL.fit("키보드 입력 후 Enter · 위아래 스크롤 · ← 나가기", WIDTH - 12), SMALL, MID)
             return
         if self.mode == "console":
             c.text(6, HEIGHT - 12, "위아래 스크롤 · OK 입력 · ← 나가기", SMALL, MID)
             return
-        c.rbox(6, 72, WIDTH - 12, 12, 3, LIGHT)
-        c.text(9, 74, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
+        c.rbox(6, 71, WIDTH - 12, 14, 3, LIGHT)
+        c.text(9, 72, self._tail(BODY, "$ " + self.line, WIDTH - 20), BODY, INK)
         self._draw_keyboard(c)
 
     def _draw_keyboard(self, c) -> None:

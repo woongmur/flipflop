@@ -32,6 +32,14 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:-8px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .kb{display:none;width:100%;margin:12px 0 2px;padding:10px 12px;border:0;border-radius:9px;background:var(--lit);color:#06140f;font:600 16px/1.2 ui-monospace,monospace;outline:none}
 .kb.on{display:block}
+@media (max-width:600px){
+main{padding:max(8px,env(safe-area-inset-top)) 4px max(16px,env(safe-area-inset-bottom));gap:clamp(20px,5vh,60px);justify-content:center}
+.glass{padding:8px 5px 0;border-radius:12px}
+.pad{flex:0 0 auto;max-height:none}
+.ring{width:min(84vw,340px)}
+.ok{width:min(33vw,130px)}
+.back{width:66px;height:66px}
+}
 @media (orientation:landscape){
 main{flex-direction:row;align-items:center}
 .glass{flex:0 1 min(62%,130vh)}
