@@ -685,6 +685,29 @@ class SetupAndLiveTests(Base):
         with mock.patch("shutil.which", return_value=None), self.assertRaises(nfc.NfcError):
             nfc.read_tag(timeout=2)
 
+    def test_nfc_clone_recover_and_write(self):
+        from flipflop import nfc
+        with mock.patch("flipflop.nfc.shutil.which", return_value=None), \
+             self.assertRaises(nfc.NfcError):                         # mfoc 없음 → 친절한 오류
+            nfc.recover_and_dump("/tmp/none.mfd")
+        dump = tempfile.NamedTemporaryFile(suffix=".mfd", delete=False)
+        dump.write(b"x" * 1024); dump.close()
+        recovered = subprocess.CompletedProcess([], 0,
+            "Sector 00 ... Found Key: A\nSector 01 ... Found Key: B\nSector 02 ...\n", "")
+        with mock.patch("flipflop.nfc.shutil.which", return_value="mfoc"), \
+             mock.patch("flipflop.nfc.subprocess.run", return_value=recovered):
+            self.assertEqual(nfc.recover_and_dump(dump.name), (2, 3))
+        ok = subprocess.CompletedProcess([], 0, "32 blocks written, done.", "")
+        with mock.patch("flipflop.nfc.shutil.which", return_value="nfc-mfclassic"), \
+             mock.patch("flipflop.nfc.subprocess.run", return_value=ok):
+            self.assertIsNone(nfc.write_clone(dump.name))            # 매직카드 기록 성공
+        bad = subprocess.CompletedProcess([], 1, "", "not a magic card: block 0 locked")
+        with mock.patch("flipflop.nfc.shutil.which", return_value="nfc-mfclassic"), \
+             mock.patch("flipflop.nfc.subprocess.run", return_value=bad), \
+             self.assertRaises(nfc.NfcError):                         # 매직카드 아님 → 오류
+            nfc.write_clone(dump.name)
+        os.unlink(dump.name)
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

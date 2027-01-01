@@ -574,6 +574,61 @@ class Device:
                     pass
             rows = [("head", tag.kind), ("label", "UID"), ("body", tag.uid)]
             rows += [("label", "정보"), *(("body", d) for d in tag.detail)]
-            return Text("라이브 NFC", rows, "탭 완료")
+            info = Text("라이브 NFC", rows, "탭 완료")
+            if "Classic" in tag.kind:          # CRYPTO1 is broken, so cloning is possible
+                return List("NFC · 복제 가능", [
+                    ("card", "이 카드 복제", "원본 키 복구 → 매직카드에 기록",
+                     lambda t=tag: self._nfc_clone(t)),
+                    ("file", "정보만 보기", tag.uid, lambda p=info: self._stack.append(p))],
+                    tag.uid)
+            return info
+
+        self._background(running, work)
+
+    def _nfc_clone(self, tag) -> None:
+        """Step 1: recover the card's keys and dump it. Authorized targets only;
+        the device logs it. On success, offer to write the dump to a magic card."""
+        from . import nfc
+        import os
+        import tempfile
+        eng = self.eng
+        dump = tempfile.NamedTemporaryFile(prefix="ff-", suffix=".mfd", delete=False).name
+        os.unlink(dump)                        # keep only the path; mfoc writes it fresh
+        running = Running("NFC 복제", "원본 키 복구 중 (몇 분 걸릴 수 있음)")
+
+        def work() -> Page:
+            try:
+                found, total = nfc.recover_and_dump(dump, timeout=240)
+            except nfc.NfcError as exc:
+                return Notice("NFC 복제", "card", "키 복구 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("nfc_clone_dump", uid=tag.uid, sectors=f"{found}/{total}")
+                except OSError:
+                    pass
+            return List("NFC 복제", [
+                ("card", "매직카드에 기록", "빈 매직카드(gen1a)를 리더에 올리고 선택",
+                 lambda: self._nfc_write(dump, tag))], f"키 {found}/{total}")
+
+        self._background(running, work)
+
+    def _nfc_write(self, dump: str, tag) -> None:
+        """Step 2: write the dump onto a magic (UID-writable) card."""
+        from . import nfc
+        eng = self.eng
+        running = Running("NFC 복제", "매직카드에 기록 중")
+
+        def work() -> Page:
+            try:
+                nfc.write_clone(dump, timeout=120)
+            except nfc.NfcError as exc:
+                return Notice("NFC 복제", "card", "기록 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("nfc_clone_write", uid=tag.uid)
+                except OSError:
+                    pass
+            return Notice("NFC 복제", "card", "복제 완료",
+                          f"{tag.uid} → 매직카드에 기록했습니다. 승인 범위 내에서만 사용하세요.")
 
         self._background(running, work)
