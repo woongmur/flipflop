@@ -1,0 +1,15 @@
+[Unit]
+Description=FLIPFLOP GPIO buttons as a virtual keyboard
+# The UI reads the console keyboard; this feeds it from real buttons via uinput.
+After=flipflop-console.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/flipflop/buttons
+Restart=always
+RestartSec=2
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

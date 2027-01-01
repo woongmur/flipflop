@@ -7,6 +7,7 @@
 #   sudo os/install.sh                 # handheld: FLIPFLOP full-screen on tty1 (default)
 #   sudo os/install.sh --mode desktop  # FLIPFLOP in a window (needs a desktop already)
 #   sudo os/install.sh --mode web      # no console takeover; you run `flipflop web`
+#   sudo os/install.sh --buttons       # also wire GPIO buttons to the six keys (handheld)
 #   sudo os/install.sh --tools "base packet radio hardware"   # which tool lists to fetch
 #
 # FLIPFLOP_PASSWORD (optional) sets the unlock/sudo password; 10+ chars, else both stay
@@ -19,10 +20,12 @@ set -euo pipefail
 
 mode=handheld
 tools="base packet radio hardware"
+buttons=''
 while [ $# -gt 0 ]; do
     case $1 in
-        --mode)  mode=${2:-};  shift 2 ;;
-        --tools) tools=${2:-}; shift 2 ;;
+        --mode)    mode=${2:-};  shift 2 ;;
+        --tools)   tools=${2:-}; shift 2 ;;
+        --buttons) buttons=1;    shift ;;    # wire GPIO buttons to the six keys
         *) echo "모르는 옵션: $1" >&2; exit 2 ;;
     esac
 done
@@ -59,6 +62,7 @@ if command -v apt-get >/dev/null; then
     [ "$mode" = handheld ] && extra+=(kmscon libgl1-mesa-dri)
     [ "$mode" = desktop ]  && extra+=(python3-tk)
     [ -n "$need_tomli" ]   && extra+=(python3-tomli)   # TOML reader on py3.9/3.10
+    [ -n "$buttons" ]      && extra+=(python3-libgpiod python3-evdev gpiod)  # GPIO buttons
     for p in "${extra[@]}"; do
         apt-get install -y --no-install-recommends "$p" \
             || echo "선택 패키지 없음/실패(건너뜀): $p" >&2
@@ -83,6 +87,8 @@ cp -r --no-preserve=ownership "$repo/flipflop" /opt/flipflop/
 find /opt/flipflop -name __pycache__ -prune -exec rm -rf {} +
 cp -r --no-preserve=ownership "$here/files/common/." /
 cp -r --no-preserve=ownership "$here/files/device/." /
+# GPIO buttons: the daemon, its config template and service (config is board-specific).
+[ -z "$buttons" ] || cp -r --no-preserve=ownership "$here/files/orangepi/." /
 
 install -d /usr/share/flipflop/tools
 for list in $tools; do
@@ -123,7 +129,14 @@ case $mode in
         for u in getty@tty1.service autovt@tty2.service kmsconvt@tty1.service; do
             systemctl mask "$u" >/dev/null 2>&1 || true
         done
-        msg="부팅/재시작하면 tty1에 FLIPFLOP 화면이 뜹니다(셸은 tty2). 화면이 안 뜨면 이 보드가 /dev/fb0 를 제공하는지(HDMI/KMS) 확인하세요. 소형 SPI 패널이면 보드별 오버레이 설정이 더 필요합니다."
+        btn=""
+        if [ -n "$buttons" ]; then
+            echo uinput > /etc/modules-load.d/flipflop-uinput.conf   # virtual keyboard
+            modprobe uinput 2>/dev/null || true
+            systemctl enable flipflop-buttons >/dev/null 2>&1 || true
+            btn=" 버튼을 쓰려면 /etc/flipflop/buttons.conf 의 칩/오프셋을 네 배선에 맞게 고치고(gpioinfo 로 확인) 'sudo systemctl restart flipflop-buttons'."
+        fi
+        msg="부팅/재시작하면 tty1에 FLIPFLOP 화면이 뜹니다(셸은 tty2). 화면이 안 뜨면 이 보드가 /dev/fb0 를 제공하는지(HDMI/KMS) 확인하세요. 소형 SPI 패널이면 보드별 오버레이 설정이 더 필요합니다.$btn"
         ;;
     desktop)
         cp -r --no-preserve=ownership "$here/files/desktop/." / 2>/dev/null || true

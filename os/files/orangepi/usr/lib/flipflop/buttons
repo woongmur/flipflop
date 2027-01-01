@@ -1,0 +1,167 @@
+#!/usr/bin/python3 -I
+"""Turn GPIO buttons into FLIPFLOP's six keys, on any board with /dev/gpiochipN.
+
+The framebuffer UI (fb.py) reads the console keyboard, so this daemon makes a
+*virtual* keyboard with uinput and presses real keys on it: the kernel delivers
+them to whichever console is active (tty1, where the UI runs), exactly as a USB
+keyboard would. That keeps the UI board-agnostic — no board-specific input code.
+
+Buttons wire one side to a GPIO, the other side to GND. We drive each line as an
+input with a pull-up, so it reads high when open and low when pressed
+(active-low). No external resistors needed.
+
+Pins are NOT hard-coded: they live in /etc/flipflop/buttons.conf, because the
+offset of a header pin differs by board. Find offsets with `gpioinfo`.
+
+Keys emitted (to match fb.py's SEQUENCES):
+    up/down/left/right -> arrow keys    ok -> ENTER    back -> ESC
+    menu -> 'q' (switches to the shell on tty2; optional, wire it if you like)
+
+Works with libgpiod v2 (LineSettings API) and v1 (get_line API), and needs
+python3-evdev for the virtual keyboard. Install:  apt install python3-libgpiod python3-evdev
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+CONF = os.environ.get("FLIPFLOP_BUTTONS_CONF", "/etc/flipflop/buttons.conf")
+POLL = 0.012          # seconds between scans (≈83 Hz): crisp without burning CPU
+REPEAT_AFTER = 0.45   # hold this long before a key starts repeating
+REPEAT_EVERY = 0.12   # then fire this often (so you can scroll by holding)
+
+# name -> evdev key. Only these names are accepted in the config.
+KEYMAP = {
+    "up": "KEY_UP", "down": "KEY_DOWN", "left": "KEY_LEFT", "right": "KEY_RIGHT",
+    "ok": "KEY_ENTER", "back": "KEY_ESC", "menu": "KEY_Q",
+}
+
+
+def log(*a):
+    print("flipflop-buttons:", *a, file=sys.stderr, flush=True)
+
+
+def read_config(path):
+    """Lines:  <name> <chip> <offset>  e.g.  up gpiochip1 226
+    '#' starts a comment. Returns [(name, chip, offset), ...]."""
+    out = []
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError as exc:
+        log(f"설정 파일을 열 수 없습니다 ({path}): {exc}")
+        sys.exit(1)
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 3:
+            log(f"{path}:{n}: '<이름> <칩> <오프셋>' 형식이 아닙니다: {raw!r}")
+            sys.exit(1)
+        name, chip, off = parts
+        if name not in KEYMAP:
+            log(f"{path}:{n}: 모르는 버튼 이름 {name!r} (가능: {', '.join(KEYMAP)})")
+            sys.exit(1)
+        if not chip.startswith("/dev/"):
+            chip = "/dev/" + chip
+        try:
+            off = int(off)
+        except ValueError:
+            log(f"{path}:{n}: 오프셋은 정수여야 합니다: {off!r}")
+            sys.exit(1)
+        out.append((name, chip, off))
+    if not out:
+        log(f"{path}: 버튼이 하나도 정의되지 않았습니다")
+        sys.exit(1)
+    return out
+
+
+# --- GPIO backends: one class per button, hiding the libgpiod v1/v2 split -----
+
+class _LineV2:
+    def __init__(self, chip_path, offset):
+        import gpiod
+        from gpiod.line import Bias, Direction
+        settings = gpiod.LineSettings(direction=Direction.INPUT, bias=Bias.PULL_UP)
+        self._req = gpiod.request_lines(chip_path, consumer="flipflop",
+                                        config={offset: settings})
+        self._off = offset
+
+    def pressed(self):            # active-low: pressed == logical 0
+        from gpiod.line import Value
+        return self._req.get_value(self._off) == Value.INACTIVE
+
+
+class _LineV1:
+    def __init__(self, chip_path, offset):
+        import gpiod
+        self._chip = gpiod.Chip(chip_path)
+        self._line = self._chip.get_line(offset)
+        flags = getattr(gpiod, "LINE_REQ_FLAG_BIAS_PULL_UP", 0)
+        self._line.request(consumer="flipflop",
+                           type=gpiod.LINE_REQ_DIR_IN, flags=flags)
+
+    def pressed(self):
+        return self._line.get_value() == 0
+
+
+def make_line(chip_path, offset):
+    import gpiod
+    if hasattr(gpiod, "LineSettings"):        # libgpiod v2
+        return _LineV2(chip_path, offset)
+    return _LineV1(chip_path, offset)         # libgpiod v1
+
+
+def main():
+    try:
+        import gpiod  # noqa: F401
+    except ImportError:
+        log("python3-libgpiod 가 필요합니다:  apt install python3-libgpiod")
+        sys.exit(1)
+    try:
+        from evdev import UInput, ecodes
+    except ImportError:
+        log("python3-evdev 가 필요합니다:  apt install python3-evdev")
+        sys.exit(1)
+
+    buttons = read_config(CONF)
+    keys = sorted({getattr(ecodes, KEYMAP[name]) for name, _, _ in buttons})
+    ui = UInput({ecodes.EV_KEY: keys}, name="flipflop-buttons")
+
+    lines = []
+    for name, chip_path, offset in buttons:
+        try:
+            lines.append((name, getattr(ecodes, KEYMAP[name]), make_line(chip_path, offset)))
+        except OSError as exc:
+            log(f"{name}: {chip_path} 오프셋 {offset} 요청 실패: {exc}")
+            sys.exit(1)
+    log(f"{len(lines)}개 버튼 감시 시작: " + ", ".join(n for n, _, _ in lines))
+
+    held = {}   # key -> next time to emit while held
+    try:
+        while True:
+            now = time.monotonic()
+            for name, key, line in lines:
+                down = line.pressed()
+                if down and key not in held:                 # fresh press
+                    ui.write(ecodes.EV_KEY, key, 1)
+                    ui.write(ecodes.EV_KEY, key, 0)
+                    ui.syn()
+                    held[key] = now + REPEAT_AFTER
+                elif down and now >= held[key]:              # auto-repeat
+                    ui.write(ecodes.EV_KEY, key, 1)
+                    ui.write(ecodes.EV_KEY, key, 0)
+                    ui.syn()
+                    held[key] = now + REPEAT_EVERY
+                elif not down and key in held:               # release
+                    del held[key]
+            time.sleep(POLL)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        ui.close()
+
+
+if __name__ == "__main__":
+    main()
