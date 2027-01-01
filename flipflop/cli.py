@@ -18,7 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     web = sub.add_parser("web", help="브라우저 화면 (기본)")
     web.add_argument("--port", type=int, default=8765)
     sub.add_parser("fb", help="리눅스 프레임버퍼 전체 화면 (핸드헬드 이미지용)")
-    sub.add_parser("gui", help="창 화면 (데스크탑 이미지용)")
+    gui = sub.add_parser("gui", help="가상 기기 창 (데스크탑 이미지용)")
+    gui.add_argument("--fullscreen", action="store_true", help="전체 화면(키오스크)로 시작")
     sub.add_parser("init", help="프로젝트 폴더 만들기")
     sub.add_parser("list", help="모듈 목록")
     run = sub.add_parser("run", help="모듈 실행")
@@ -66,7 +67,7 @@ def _dispatch(args) -> int:
             run_fb(device)
         elif args.cmd == "gui":
             from .gui import run as run_gui
-            run_gui(device)
+            run_gui(device, fullscreen=getattr(args, "fullscreen", False))
         else:
             from .webui import make_server
             server, url = make_server(device, args.port)
