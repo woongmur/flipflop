@@ -825,6 +825,22 @@ class SetupAndLiveTests(Base):
         self.assertEqual([os.path.basename(p) for p in ir.saved(str(self.root))],
                          ["ir-1.ir", "ir-2.ir"])                     # only .ir files
 
+    def test_badusb_compiles_payload(self):
+        from flipflop import badusb
+        ops = badusb.compile_payload(
+            "REM comment\nSTRING Ab\nENTER\nGUI r\nDELAY 100\n")
+        reports = [v for k, v in ops if k == "report"]
+        self.assertEqual(reports[0], bytes([0x02, 0, 0x04, 0, 0, 0, 0, 0]))   # Shift+A
+        self.assertEqual(reports[1], bytes(8))                                # release
+        self.assertEqual(reports[2], bytes([0, 0, 0x05, 0, 0, 0, 0, 0]))      # b
+        self.assertIn(bytes([0, 0, 0x28, 0, 0, 0, 0, 0]), reports)            # ENTER
+        self.assertIn(bytes([0x08, 0, 0x15, 0, 0, 0, 0, 0]), reports)         # GUI+r
+        self.assertIn(("delay", 0.1), ops)
+        with self.assertRaises(badusb.BadUsbError):                           # no gadget
+            badusb.run_payload("STRING hi", hidg="/no/such/hidg9")
+        self.assertTrue(any(os.path.basename(p) == "demo.txt"
+                            for p in badusb.list_payloads()))                 # ships demo
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

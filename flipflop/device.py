@@ -413,8 +413,47 @@ class Device:
         self._stack.append(Grid("도구", [
             ("ports", "셸", "기기에서 바로 명령 실행", self._shell),
             ("usb", "CAN/OBD", "차량 버스 — 승인 프로젝트용", self._can),
+            ("ports", "BadUSB", "USB 키보드 페이로드 (승인 대상)", self._badusb),
             ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope)],
             self._stack.pop))
+
+    def _badusb(self) -> None:
+        from . import badusb
+        if not badusb.available():
+            self._stack.append(Notice("BadUSB", "ports", "USB 가젯 없음",
+                                      "Pi를 USB HID 가젯으로 설정하세요 (docs/badusb.md)."))
+            return
+        extra = str(self.eng.captures) if self.eng is not None else None
+        pls = badusb.list_payloads(extra)
+        if not pls:
+            self._stack.append(Notice("BadUSB", "ports", "페이로드 없음",
+                                      "payloads/ 또는 캡처 폴더에 .txt 페이로드를 두세요."))
+            return
+        self._stack.append(List("BadUSB",
+                                [("ports", os.path.basename(p), "USB로 타이핑 실행",
+                                  lambda p=p: self._badusb_run(p)) for p in pls[:30]],
+                                f"{len(pls)}개"))
+
+    def _badusb_run(self, path: str) -> None:
+        from . import badusb
+        eng, running = self.eng, Running("BadUSB", f"{os.path.basename(path)} 실행")
+
+        def work() -> Page:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+                n = badusb.run_payload(text)
+            except (badusb.BadUsbError, OSError) as exc:
+                return Notice("BadUSB", "ports", "실행 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("badusb_run", file=os.path.basename(path), keys=str(n))
+                except OSError:
+                    pass
+            return Notice("BadUSB", "ports", "실행됨",
+                          f"{os.path.basename(path)} · {n}개 키 입력\n승인 범위에서만 사용.")
+
+        self._background(running, work)
 
     def _can(self) -> None:
         from . import can

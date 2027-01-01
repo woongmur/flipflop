@@ -1,0 +1,6 @@
+REM FLIPFLOP BadUSB demo — harmless: waits, types a marker line, presses Enter.
+REM Use only on machines you are authorized to test. Put engagement payloads in
+REM your engagement folder, not here.
+DELAY 800
+STRING FLIPFLOP BadUSB OK
+ENTER
