@@ -175,12 +175,23 @@ module dpad_ring(){
                   translate([0,0,-0.1]) cylinder(d=btn_gap*2+btn_d+4, h=1.6); }
 }
 
+// preview look (does not affect the printed part — choose the filament to match).
+// tint: "teal" | "smoke" | "amber" | "purple".  alpha: 1 solid, ~0.4 translucent.
+tint  = "smoke";
+alpha = 0.45;
+shell_col = tint=="smoke"  ? [0.17,0.20,0.24] :
+            tint=="amber"  ? [0.52,0.36,0.10] :
+            tint=="purple" ? [0.28,0.16,0.42] : [0.07,0.42,0.38];   // teal
+lid_col   = tint=="smoke"  ? [0.28,0.32,0.37] :
+            tint=="amber"  ? [0.68,0.50,0.16] :
+            tint=="purple" ? [0.40,0.26,0.56] : [0.12,0.56,0.50];
+
 if (part == "assembly") {
-  color("MediumAquamarine") bottom_shell();
-  color("Honeydew") translate([0,0,depth]) top_shell();
+  color(concat(shell_col,[alpha])) bottom_shell();
+  color(concat(lid_col,[alpha])) translate([0,0,depth]) top_shell();
 } else if (part == "exploded") {
-  color("MediumAquamarine") bottom_shell();
-  color("Honeydew") translate([0,0,depth+26]) top_shell();
+  color(concat(shell_col,[alpha])) bottom_shell();
+  color(concat(lid_col,[alpha])) translate([0,0,depth+26]) top_shell();
 } else if (part == "bottom") {
   bottom_shell();
 } else if (part == "top") {
