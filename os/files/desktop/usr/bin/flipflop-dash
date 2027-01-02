@@ -1,0 +1,7 @@
+#!/bin/sh
+# Open the operator dashboard in the browser, starting the server if needed.
+cd "$HOME" || exit 1
+[ -e engagement/engagement.toml ] || flipflop -e engagement init >/dev/null 2>&1
+pgrep -f "dash --port 8770" >/dev/null 2>&1 || (setsid flipflop -e engagement dash --port 8770 >/dev/null 2>&1 &)
+sleep 1
+exec xdg-open http://127.0.0.1:8770/

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FLIPFLOP Dashboard
+Comment=웹 오퍼레이터 대시보드 (브라우저)
+Exec=flipflop-dash
+Icon=/usr/share/pixmaps/flipflop.png
+Terminal=false
+Categories=System;Security;

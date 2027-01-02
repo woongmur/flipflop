@@ -114,7 +114,7 @@ PC·파이는 첫 부팅에 루트 파티션이 디스크 전체로 **자동 확
 | 툴 묶음 (`os/tools/`) | base, packet, radio, hardware, gpio | base, packet, radio, radio-pc, hardware, heavy | base |
 | 제외한 이유 | 크래킹·리버싱은 성능과 발열 때문에 제외 | | 안드로이드가 raw 소켓, 모니터 모드, USB 직접 접근을 막음 |
 
-**PC**는 칼리처럼 데스크탑(XFCE)으로 부팅해 메뉴·터미널·파일 매니저를 쓰고, FLIPFLOP은 케이스·화면·6키를 그린 **가상 기기 창**으로 자동 실행됩니다(`flipflop gui`). **F11**이면 화면을 꽉 채우는 키오스크가 됩니다. 파이는 화면 전체가 핸드헬드 LCD입니다.
+**PC**는 칼리처럼 데스크탑(XFCE)으로 부팅해 메뉴·터미널·파일 매니저를 그대로 쓰는 **리눅스 데스크탑**입니다. 부팅 시 대시보드 서버가 백그라운드로 자동 실행되고, 앱 메뉴의 **FLIPFLOP Dashboard**(브라우저 대시보드) · **Console**(터미널 TUI) · **Device**(가상 기기 창, F11 키오스크) 중 골라 씁니다. 파이는 화면 전체가 핸드헬드 LCD입니다.
 
 조작(핸드헬드·창): 방향키, Enter(OK), Backspace(뒤로). 파이에서는 `q`로 셸(tty2)에 가고 `exit`로 돌아옵니다.
 ICMP, `nmap`, `tcpdump` 등은 필요한 권한(`CAP_NET_RAW`)만 받아 sudo 없이 동작합니다.

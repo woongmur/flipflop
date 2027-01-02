@@ -77,7 +77,7 @@ if [ $target != mobile ]; then
     pkgs+=,iputils-ping,libcap2-bin
 fi
 # Desktop environment for the PC image: a windowed Kali-style session.
-[ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1
+[ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1,firefox-esr,xdg-utils
 [ -z "$lab" ] || tools= pip=      # a target does not need an attacker's tools
 # Bake the tool lists into the image at build time for --bundle and for mobile.
 # mmdebstrap installs and configures them under qemu with a proper dpkg
@@ -245,7 +245,7 @@ echo "설치(아래 /dev/sdX 는 반드시 lsblk 로 대상 장치를 확인하�
 echo "  sudo dd if=$out_img of=/dev/sdX bs=4M status=progress conv=fsync"
 if [ $target = pc ]; then
     echo "그 USB로 PC를 UEFI 부팅하세요. 서명되지 않은 GRUB이라 '보안 부팅(Secure Boot)'은 꺼야 합니다."
-    [ -z "$desktop" ] || echo "부팅하면 데스크탑(XFCE)으로 들어가고 FLIPFLOP이 창으로 열립니다. 툴은 메뉴와 터미널에서 씁니다."
+    [ -z "$desktop" ] || echo "부팅하면 데스크탑(XFCE)으로 들어갑니다. 앱 메뉴의 FLIPFLOP Dashboard(웹)·Console(TUI)·Device(창) 중 골라 쓰고, 툴은 메뉴·터미널에서 씁니다. 대시보드 서버는 자동 실행됩니다."
 else
     echo "또는 Raspberry Pi Imager에서 'Use custom'으로 이 .img 를 고르세요. SD를 Pi에 넣고 부팅하면 됩니다."
 fi

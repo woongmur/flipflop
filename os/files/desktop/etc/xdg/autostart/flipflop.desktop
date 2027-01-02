@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=FLIPFLOP
-Exec=flipflop-gui
+Name=FLIPFLOP dashboard server
+Exec=flipflop-dash-server
 Icon=/usr/share/pixmaps/flipflop.png
 Terminal=false
 X-GNOME-Autostart-enabled=true

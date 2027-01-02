@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FLIPFLOP Console
+Comment=터미널 오퍼레이터 콘솔 (TUI)
+Exec=xfce4-terminal --title=FLIPFLOP --command=flipflop-tui
+Icon=/usr/share/pixmaps/flipflop.png
+Terminal=false
+Categories=System;Security;

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Headless: run the operator dashboard server so it is ready on the desktop.
+cd "$HOME" || exit 1
+[ -e engagement/engagement.toml ] || flipflop -e engagement init >/dev/null 2>&1
+exec flipflop -e engagement dash --port 8770

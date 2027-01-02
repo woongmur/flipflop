@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=FLIPFLOP
-Comment=승인 범위 기반 휴대용 점검 콘솔
+Name=FLIPFLOP Device
+Comment=가상 핸드헬드 창 (F11 전체화면)
 Exec=flipflop-gui
 Icon=/usr/share/pixmaps/flipflop.png
 Terminal=false
