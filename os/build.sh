@@ -23,6 +23,31 @@ clean_up() {
     fi
 }
 
+# Fail fast if a host build tool is missing, instead of dying mid-build after a
+# long download. Maps each command to the Debian/Ubuntu/Kali package that ships it.
+require_host_tools() {
+    local miss=() pkgs_missing=() entry cmd pkg
+    local need=(mmdebstrap:mmdebstrap mkfs.vfat:dosfstools mcopy:mtools
+                mkfs.ext4:e2fsprogs sfdisk:util-linux)
+    [ "$target" = pc ] && need+=(grub-mkstandalone:grub-common)
+    for entry in "${need[@]}"; do
+        cmd=${entry%%:*}; pkg=${entry#*:}
+        command -v "$cmd" >/dev/null 2>&1 ||
+            { miss+=("$cmd  →  $pkg"); pkgs_missing+=("$pkg"); }
+    done
+    # grub-mkstandalone also needs the x86_64-efi module set for a PC EFI image.
+    if [ "$target" = pc ] && [ ! -d /usr/lib/grub/x86_64-efi ]; then
+        miss+=("grub x86_64-efi 모듈  →  grub-efi-amd64-bin")
+        pkgs_missing+=(grub-efi-amd64-bin)
+    fi
+    if [ ${#miss[@]} -gt 0 ]; then
+        echo "빌드에 필요한 호스트 도구가 없습니다:" >&2
+        printf '  %s\n' "${miss[@]}" >&2
+        echo "설치(데비안/우분투/Kali): sudo apt install -y ${pkgs_missing[*]}" >&2
+        exit 1
+    fi
+}
+
 main() {  # parsed whole before it runs, so editing this file mid-build is safe
 
 target=${1:-} lab='' bundle=''
@@ -43,6 +68,7 @@ esac
 # handheld targets (pi, mobile) and the vulnerable lab box stay full-screen.
 desktop=''; [ $target = pc ] && [ -z "$lab" ] && desktop=1
 [ "$(id -u)" = 0 ] || { echo "root로 실행하세요" >&2; exit 1; }
+require_host_tools   # fail now, not 13 minutes in
 
 password=
 if [ $target != mobile ] && [ -z "$lab" ]; then
