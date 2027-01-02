@@ -918,6 +918,40 @@ class SetupAndLiveTests(Base):
             _os.close(master)
             _os.close(slave)
 
+    def test_kline_framing_and_init(self):
+        import os as _os
+        from flipflop import kline, serialcon
+        # checksum + build/parse round-trip
+        frame = kline.build_request(bytes([kline.READ_ECU_ID, 0x9B]))
+        self.assertEqual(frame[-1], sum(frame[:-1]) & 0xFF)
+        msgs = kline.parse_responses(frame)
+        self.assertEqual(len(msgs), 1)
+        self.assertTrue(msgs[0]["ok"])
+        self.assertEqual(msgs[0]["data"], bytes([kline.READ_ECU_ID, 0x9B]))
+        # DTC decoding (ISO 15031-6)
+        self.assertEqual(kline._decode_dtcs(bytes([0x01, 0x23, 0x00, 0x00])), ["P0123"])
+        # Session.request over a pty: master plays the ECU (no wire echo there)
+        master, slave = _os.openpty()
+        dev = _os.ttyname(slave)
+        try:
+            fd = serialcon._open(dev, kline.BAUD, write=True)
+            sess = kline.Session(dev, fd, (0x08, 0x8F))
+            reply = kline.build_request(bytes([kline.START_COMM + kline.POSITIVE, 0xEA, 0x8F]),
+                                        target=kline.TESTER, source=kline.ECU)
+            _os.write(master, reply)
+            got = sess.request(kline.START_COMM, wait=0.3)
+            self.assertTrue(any(m["data"] and m["data"][0] == kline.START_COMM + kline.POSITIVE
+                                for m in got))
+            _os.close(fd)
+            # slow_init reads the 0x55 sync + two key bytes
+            _os.write(master, bytes([0x55, 0x08, 0x8F]))
+            s2 = kline.slow_init(dev)
+            self.assertEqual(s2.keybytes, (0x08, 0x8F))
+            _os.close(s2.fd)
+        finally:
+            _os.close(master)
+            _os.close(slave)
+
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
         aps = [

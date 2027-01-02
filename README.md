@@ -19,7 +19,7 @@ Flipper Zero·One에서 영감을 받아 **직접 만든** 휴대용 모의해�
 | **NFC** | 읽기 · 복제 — HF 13.56MHz(PN532) + LF 125kHz **범용 자동감지** | PN532(I2C) · RDM6300(LF) |
 | **무선** | 플리퍼 캡처 분석 · Sub-GHz 수신(315/433/868) · BLE 스캔 · IR 수신·재전송 | RTL-SDR · BLE · IR 모듈 |
 | **진단폰** | 안드로이드 루팅(Magisk) · iOS 탈옥(palera1n 등) | USB |
-| **도구** | 셸 · CAN/OBD(차량 진단) · Serial(UART/RS232) · BadUSB(HID) · 승인 범위 | USB-CAN · USB-시리얼 · USB OTG |
+| **도구** | 셸 · CAN/OBD(차량 진단) · Serial(UART/RS232·K-line 진단) · BadUSB(HID) · 승인 범위 | USB-CAN · USB-시리얼 · USB OTG |
 | **결과** | 발견 사항 · 보고서(Markdown) | — |
 
 수신·읽기는 하드웨어만 있으면 바로, 공격류(크랙·복제·송신·BadUSB)는 **범위 검사 + audit**를 거칩니다.

@@ -442,10 +442,48 @@ class Device:
         self._stack.append(List(f"Serial · {os.path.basename(dev)}", items, "보드레이트 선택"))
 
     def _serial_actions(self, dev: str, baud: int, note: str = "") -> Page:
-        return List(f"Serial · {baud}{note}", [
+        from . import serialcon
+        items = [
             ("file", "부트로그 캡처", "8초 수신·저장", lambda: self._serial_capture(dev, baud)),
-            ("ports", "명령 전송", "한 줄 보내고 응답", lambda: self._serial_send(dev, baud))],
-            os.path.basename(dev))
+            ("ports", "명령 전송", "한 줄 보내고 응답", lambda: self._serial_send(dev, baud))]
+        if baud == serialcon.KLINE_BAUD:
+            items.append(("usb", "K-line 진단", "자동차 ECU (KWP2000/ISO9141)",
+                          lambda: self._kline(dev)))
+        return List(f"Serial · {baud}{note}", items, os.path.basename(dev))
+
+    def _kline(self, dev: str) -> None:
+        self._stack.append(List("K-line 진단", [
+            ("usb", "슬로우 init 스캔", "5-baud init · ECU 식별·DTC", lambda: self._kline_scan(dev, "slow")),
+            ("usb", "패스트 init 스캔", "WuP init · ECU 식별·DTC", lambda: self._kline_scan(dev, "fast"))],
+            "승인 차량만 · 읽기 전용"))
+
+    def _kline_scan(self, dev: str, mode: str) -> None:
+        from . import kline
+        eng = self.eng
+        running = Running("K-line", f"{mode} init · ECU 통신")
+
+        def work() -> Page:
+            try:
+                res = kline.scan(dev, mode)
+            except kline.KLineError as exc:
+                return Notice("K-line", "usb", "실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("kline_scan", dev=os.path.basename(dev), mode=mode,
+                                    dtcs=str(len(res["dtcs"])))
+                except OSError:
+                    pass
+            kb = res["keybytes"]
+            rows = [("head", f"ECU 식별 · {mode} init")]
+            if kb:
+                rows.append(("body", f"keybytes {kb[0]:02X} {kb[1]:02X}"))
+            rows.append(("body", res["ident"][:46]))
+            rows.append(("label", f"DTC {len(res['dtcs'])}개"))
+            for code in (res["dtcs"][:10] or ["(없음)"]):
+                rows.append(("body", code))
+            return Text("K-line 결과", rows, os.path.basename(dev))
+
+        self._background(running, work)
 
     def _serial_detect(self, dev: str) -> None:
         from . import serialcon

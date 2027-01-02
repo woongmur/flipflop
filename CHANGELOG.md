@@ -4,6 +4,9 @@
 - **Serial/UART 콘솔**(도구) — 임베디드 타깃의 디버그 UART·RS232 콘솔. 포트 감지,
   보드레이트 자동탐지, 부트로그 캡처, 명령 전송(승인 대상·감사). stdlib termios,
   핸드헬드·웹·TUI 공통. USB-TTL(3.3V) / USB-RS232(±12V) 어댑터. `docs/serial.md`.
+- **K-line 진단**(Serial 10400) — 자동차 ECU(KWP2000/ISO 9141-2). 5-baud 슬로우 init /
+  패스트 init, ECU 식별·DTC 읽기(읽기 전용, 감사). 비표준 10400 baud는 termios2로,
+  단선 에코 처리. L9637D 트랜시버 필요.
 
 ## v1.0.0
 
