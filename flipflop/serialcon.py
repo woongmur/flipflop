@@ -18,7 +18,9 @@ import glob
 import os
 import time
 
-COMMON_BAUDS = [115200, 9600, 57600, 38400, 19200, 230400, 460800]
+# Standard POSIX baud rates, ordered by how often they turn up in the field.
+# 4800 is the NMEA 0183 marine standard; 2400/1200 show up on old industrial gear.
+COMMON_BAUDS = [115200, 9600, 57600, 38400, 19200, 4800, 2400, 1200, 230400, 460800]
 
 
 class SerialError(Exception):
