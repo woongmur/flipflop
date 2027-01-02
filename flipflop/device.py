@@ -426,9 +426,24 @@ class Device:
                                       "USB-시리얼 어댑터를 연결하세요 (TTL 3.3V 또는 USB-RS232)."))
             return
         self._stack.append(List("Serial · 포트",
-                                [("ports", os.path.basename(p), "보드레이트 자동탐지",
-                                  lambda p=p: self._serial_detect(p)) for p in ps],
+                                [("ports", os.path.basename(p), "보드레이트 선택",
+                                  lambda p=p: self._serial_port(p)) for p in ps],
                                 f"{len(ps)}개"))
+
+    def _serial_port(self, dev: str) -> None:
+        """Pick the baud: auto-detect, or a common preset."""
+        from . import serialcon
+        items = [("radio", "자동탐지", "보드레이트 자동 탐색", lambda: self._serial_detect(dev))]
+        for b in serialcon.COMMON_BAUDS:
+            items.append(("ports", str(b), "이 보드레이트로 열기",
+                          lambda b=b: self._stack.append(self._serial_actions(dev, b))))
+        self._stack.append(List(f"Serial · {os.path.basename(dev)}", items, "보드레이트 선택"))
+
+    def _serial_actions(self, dev: str, baud: int, note: str = "") -> Page:
+        return List(f"Serial · {baud}{note}", [
+            ("file", "부트로그 캡처", "8초 수신·저장", lambda: self._serial_capture(dev, baud)),
+            ("ports", "명령 전송", "한 줄 보내고 응답", lambda: self._serial_send(dev, baud))],
+            os.path.basename(dev))
 
     def _serial_detect(self, dev: str) -> None:
         from . import serialcon
@@ -445,11 +460,7 @@ class Device:
                     eng.audit.write("serial_detect", dev=os.path.basename(dev), baud=str(baud))
                 except OSError:
                     pass
-            title = f"Serial · {baud}" + ("" if res else " (무응답)")
-            return List(title, [
-                ("file", "부트로그 캡처", "8초 수신·저장", lambda: self._serial_capture(dev, baud)),
-                ("ports", "명령 전송", "한 줄 보내고 응답", lambda: self._serial_send(dev, baud))],
-                os.path.basename(dev))
+            return self._serial_actions(dev, baud, "" if res else " (무응답)")
 
         self._background(running, work)
 
