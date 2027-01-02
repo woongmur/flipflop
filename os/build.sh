@@ -77,7 +77,7 @@ if [ $target != mobile ]; then
     pkgs+=,iputils-ping,libcap2-bin
 fi
 # Desktop environment for the PC image: a windowed Kali-style session.
-[ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1,firefox-esr,xdg-utils
+[ -z "$desktop" ] || pkgs+=,xserver-xorg,xinit,xfce4,xfce4-terminal,xfce4-goodies,lightdm,lightdm-gtk-greeter,dbus-x11,python3-tk,network-manager-gnome,policykit-1,epiphany-browser,xdg-utils
 [ -z "$lab" ] || tools= pip=      # a target does not need an attacker's tools
 # Bake the tool lists into the image at build time for --bundle and for mobile.
 # mmdebstrap installs and configures them under qemu with a proper dpkg
