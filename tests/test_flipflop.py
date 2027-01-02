@@ -851,7 +851,7 @@ class SetupAndLiveTests(Base):
         eng.audit.write("wifi_scan", count="3")
         snap = console.snapshot(eng)
         self.assertEqual(snap["scope"]["name"], "t")
-        self.assertEqual(len(snap["hardware"]), 8)                  # 8 capability slots
+        self.assertEqual(len(snap["hardware"]), 9)                  # capability slots
         self.assertGreaterEqual(snap["counts"]["audit"], 1)
         self.assertEqual(snap["audit"][-1]["event"], "wifi_scan")
         sink = io.StringIO()
@@ -890,6 +890,26 @@ class SetupAndLiveTests(Base):
             self.assertEqual(cm.exception.code, 400)
         finally:
             server.shutdown()
+
+    def test_serialcon_over_pty(self):
+        import os as _os
+        from flipflop import serialcon
+        self.assertGreater(serialcon._printable_score(b"login: root\n"), 0.9)
+        self.assertLess(serialcon._printable_score(bytes([0x80, 0x81, 0xfe, 0xff])), 0.1)
+        master, slave = _os.openpty()
+        dev = _os.ttyname(slave)
+        try:
+            _os.write(master, b"U-Boot 2021.01\r\nHit any key to stop autoboot\r\n")
+            self.assertIn("U-Boot", serialcon.capture(dev, 115200, seconds=1))
+            _os.write(master, b"login: ")                              # detect finds text
+            res = serialcon.detect_baud(dev, candidates=[115200, 9600], seconds_each=0.4)
+            self.assertIsNotNone(res)
+            self.assertIn("login", res["sample"])
+            serialcon.send_line(dev, 115200, "help", wait=0.2)         # writes to the device
+            self.assertIn("help", _os.read(master, 64).decode())       # master sees it
+        finally:
+            _os.close(master)
+            _os.close(slave)
 
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps

@@ -413,9 +413,96 @@ class Device:
         self._stack.append(Grid("도구", [
             ("ports", "셸", "기기에서 바로 명령 실행", self._shell),
             ("usb", "CAN/OBD", "차량 버스 — 승인 프로젝트용", self._can),
+            ("ports", "Serial", "UART/RS232 콘솔 (임베디드)", self._serial),
             ("ports", "BadUSB", "USB 키보드 페이로드 (승인 대상)", self._badusb),
             ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope)],
             self._stack.pop))
+
+    def _serial(self) -> None:
+        from . import serialcon
+        ps = serialcon.ports()
+        if not ps:
+            self._stack.append(Notice("Serial", "ports", "포트 없음",
+                                      "USB-시리얼 어댑터를 연결하세요 (TTL 3.3V 또는 USB-RS232)."))
+            return
+        self._stack.append(List("Serial · 포트",
+                                [("ports", os.path.basename(p), "보드레이트 자동탐지",
+                                  lambda p=p: self._serial_detect(p)) for p in ps],
+                                f"{len(ps)}개"))
+
+    def _serial_detect(self, dev: str) -> None:
+        from . import serialcon
+        eng, running = self.eng, Running("Serial", f"{os.path.basename(dev)} 보드레이트 탐지")
+
+        def work() -> Page:
+            try:
+                res = serialcon.detect_baud(dev)
+            except serialcon.SerialError as exc:
+                return Notice("Serial", "ports", "열기 실패", str(exc))
+            baud = res["baud"] if res else 115200
+            if eng is not None:
+                try:
+                    eng.audit.write("serial_detect", dev=os.path.basename(dev), baud=str(baud))
+                except OSError:
+                    pass
+            title = f"Serial · {baud}" + ("" if res else " (무응답)")
+            return List(title, [
+                ("file", "부트로그 캡처", "8초 수신·저장", lambda: self._serial_capture(dev, baud)),
+                ("ports", "명령 전송", "한 줄 보내고 응답", lambda: self._serial_send(dev, baud))],
+                os.path.basename(dev))
+
+        self._background(running, work)
+
+    def _serial_capture(self, dev: str, baud: int) -> None:
+        from . import serialcon
+        base = str(self.eng.captures) if self.eng is not None else "/tmp"
+        path = os.path.join(base, f"serial-{int(time.time())}.log")
+        eng, running = self.eng, Running("Serial 캡처", f"{baud} · 8초 수신")
+
+        def work() -> Page:
+            try:
+                text = serialcon.capture(dev, baud, seconds=8)
+            except serialcon.SerialError as exc:
+                return Notice("Serial", "file", "캡처 실패", str(exc))
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            except OSError:
+                pass
+            if eng is not None:
+                try:
+                    eng.audit.write("serial_capture", dev=os.path.basename(dev), baud=str(baud))
+                except OSError:
+                    pass
+            rows = [("head", f"{os.path.basename(dev)} @ {baud}")]
+            for ln in (text.strip().splitlines()[-12:] or ["(수신 데이터 없음)"]):
+                rows.append(("body", ln[:46]))
+            return Text("Serial 로그", rows, os.path.basename(path))
+
+        self._background(running, work)
+
+    def _serial_send(self, dev: str, baud: int) -> None:
+        from . import serialcon
+
+        def submit(text: str) -> None:
+            self._stack.pop()                           # drop the keyboard
+            cmd = text.rstrip("\n")
+            try:
+                out = serialcon.send_line(dev, baud, cmd)
+            except serialcon.SerialError as exc:
+                self._stack.append(Notice("Serial 전송", "ports", "전송 실패", str(exc)))
+                return
+            if self.eng is not None:
+                try:
+                    self.eng.audit.write("serial_send", dev=os.path.basename(dev), line=cmd)
+                except OSError:
+                    pass
+            rows = [("head", f"> {cmd or '(엔터)'}")]
+            for ln in (out.strip().splitlines()[-12:] or ["(응답 없음)"]):
+                rows.append(("body", ln[:46]))
+            self._stack.append(Text("Serial 응답", rows, os.path.basename(dev)))
+
+        self._ask("명령 전송", f"{os.path.basename(dev)} @ {baud}", submit)
 
     def _badusb(self) -> None:
         from . import badusb

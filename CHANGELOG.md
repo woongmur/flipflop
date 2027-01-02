@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- **Serial/UART 콘솔**(도구) — 임베디드 타깃의 디버그 UART·RS232 콘솔. 포트 감지,
+  보드레이트 자동탐지, 부트로그 캡처, 명령 전송(승인 대상·감사). stdlib termios,
+  핸드헬드·웹·TUI 공통. USB-TTL(3.3V) / USB-RS232(±12V) 어댑터. `docs/serial.md`.
+
 ## v1.0.0
 
 첫 정식 마일스톤. Flipper Zero·One에서 영감을 받아 직접 만든 휴대용 모의해킹

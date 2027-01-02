@@ -14,7 +14,7 @@ import shutil
 HW_LABELS = {
     "wifi": "WiFi 어댑터", "nfc_hf": "NFC HF · PN532", "nfc_lf": "NFC LF · 125kHz",
     "subghz": "Sub-GHz · SDR", "ble": "BLE", "ir": "IR",
-    "can": "CAN/OBD", "badusb": "BadUSB · HID",
+    "can": "CAN/OBD", "badusb": "BadUSB · HID", "serial": "Serial · UART",
 }
 
 
@@ -31,7 +31,7 @@ def _safe(fn) -> bool:
 
 def hardware_status() -> dict:
     """Which capability hardware/tooling is present right now (best effort)."""
-    from . import subghz, ble, ir, can, badusb, nfc
+    from . import subghz, ble, ir, can, badusb, nfc, serialcon
     try:
         lf = nfc.lf_device() is not None
     except Exception:
@@ -45,6 +45,7 @@ def hardware_status() -> dict:
         "ir": _safe(ir.available),
         "can": _safe(can.available) and _safe(can.interfaces),
         "badusb": _safe(badusb.available),
+        "serial": _safe(serialcon.available),
     }
 
 
@@ -142,5 +143,21 @@ def act_nfc_read(eng=None) -> dict:
             "rows": [{"field": "UID", "value": tag.uid}, {"field": "종류", "value": tag.kind}]}
 
 
+def act_serial_scan(eng=None) -> dict:
+    from . import serialcon
+    rows = []
+    for p in serialcon.ports():
+        try:
+            res = serialcon.detect_baud(p, seconds_each=0.8)
+        except serialcon.SerialError:
+            res = None
+        line = res["sample"].strip().splitlines() if res and res.get("sample") else []
+        rows.append({"port": p, "baud": str(res["baud"]) if res else "—",
+                     "sample": (line[0][:36] if line else "")})
+    _log(eng, "serial_scan", count=str(len(rows)))
+    return {"title": "Serial 포트", "cols": ["port", "baud", "sample"], "rows": rows}
+
+
 ACTIONS = {"wifi_scan": act_wifi_scan, "ble_scan": act_ble_scan,
-           "subghz_scan": act_subghz_scan, "nfc_read": act_nfc_read}
+           "subghz_scan": act_subghz_scan, "nfc_read": act_nfc_read,
+           "serial_scan": act_serial_scan}
