@@ -1,0 +1,42 @@
+# Changelog
+
+## v1.0.0
+
+첫 정식 마일스톤. Flipper Zero·One에서 영감을 받아 직접 만든 휴대용 모의해킹
+OS로, 하나의 256×144·6키 UI가 라즈베리 파이(핸드헬드)·PC(리눅스 데스크탑)·
+안드로이드(브라우저)에서 동작합니다.
+
+> 승인된 대상 전용. `engagement.toml`에 대상·기간·범위를 적고, 모든 행위는
+> `audit.jsonl`에 해시 체인으로 기록됩니다. 수신·읽기·분석은 자유, 송신·복제·
+> 크랙은 승인 범위 + 감사 전제. DoS·재밍·롤링코드 재전송·차량 이모빌라이저
+> 복제는 설계상 거부합니다.
+
+### 기능 (6 카테고리)
+- **WiFi** — 정찰(망 스캔)·AP 스캔·주변 점검(가짜 AP)·크랙(PMKID, 클라이언트
+  리스)·WPS(Pixie-Dust)
+- **NFC** — 읽기·복제, HF 13.56MHz(PN532) + LF 125kHz 범용 자동감지
+- **무선** — 플리퍼 캡처 분석·Sub-GHz 수신(315/433/868)·BLE 스캔·IR 수신·재전송
+- **진단폰** — 안드로이드 루팅(Magisk)·iOS 탈옥(palera1n 등)
+- **도구** — 셸·CAN/OBD(차량 진단)·BadUSB(HID)·승인 범위
+- **결과** — 발견 사항·보고서(Markdown)
+
+### 플랫폼
+- **라즈베리 파이 / 비-파이 보드** — HDMI/SPI 전체화면 핸드헬드 (`flipflop fb`)
+- **PC** — 리눅스 XFCE 데스크탑 + 콘솔 3종: 웹 대시보드(`flipflop dash`),
+  터미널 TUI(`flipflop tui`), 가상 기기 창(`flipflop gui`, F11 키오스크)
+- **안드로이드** — Termux + 브라우저 UI, 루팅 불필요(proot)
+
+### 하드웨어
+- 단계형(Tier 0~4): 베이스(Orange Pi Zero 2W) → NFC → WiFi → 무선 → 차량/기타.
+  소프트웨어는 미리 탑재, 하드웨어는 꽂으면 활성.
+- 3D 프린트 케이스(파라메트릭 OpenSCAD, 반투명 스모크, 투명 PETG 권장),
+  내부 ~162×72×28mm.
+
+### 안전 모델
+- 승인 범위(`engagement.toml`) 기반 — 대상·기간·네트워크/호스트 검사
+- 해시 체인 감사 로그(`audit.jsonl`) — 모든 행위 기록, 변조 검증
+- 수신/읽기=자유, 공격류=범위 검사 + 감사. 파괴·절도·무단 조작류 거부.
+
+### 문서
+- `README.md`, `docs/orange-pi-zero-2w.md`(조립 설계도), `docs/can-obd.md`,
+  `docs/subghz.md`, `docs/badusb.md`, `hardware/case/`

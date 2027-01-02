@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flipflop"
-version = "0.1.0"
+version = "1.0.0"
 description = "Scope-enforced portable pentest console (ZERO: radio/card/USB, ONE: network)"
 requires-python = ">=3.9"
 # Stdlib-only on 3.11+. On 3.9/3.10 (e.g. ArkOS on RK3326 handhelds) the only
