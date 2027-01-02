@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **현장 승인 게이트** — 스코프 밖 대상(진단폰·네트워크·호스트)을 만나도
+  `engagement.toml` 손편집 없이 그 자리에서 "승인 대상에 추가? 예/아니오". 예 →
+  scope 추가 + toml 저장 + 감사 로그 + 원래 작업 계속. 연결·스캔된 모든 대상 공통.
+- **자기 업데이트**(도구·대시보드·TUI·CLI) — 리빌드/리플래시 없이 최신 코드로 갱신.
+  `flipflop update check|apply`, 데스크탑 대시보드 "업데이트 확인/적용", Device "업데이트"
+  타일. git로 브랜치를 받아 임포트 검증 후 `/opt/flipflop/flipflop` 원자적 교체,
+  배포 커밋 기록. 매일 확인하는 `flipflop-update.timer`(AUTO=1이면 자동 설치).
+  설정 `/etc/flipflop/update.conf`, 비공개 저장소는 `/etc/flipflop/token`.
 - **Serial/UART 콘솔**(도구) — 임베디드 타깃의 디버그 UART·RS232 콘솔. 포트 감지,
   보드레이트 자동탐지, 부트로그 캡처, 명령 전송(승인 대상·감사). stdlib termios,
   핸드헬드·웹·TUI 공통. USB-TTL(3.3V) / USB-RS232(±12V) 어댑터. `docs/serial.md`.

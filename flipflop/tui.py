@@ -30,6 +30,7 @@ HELP = [
     ("wifi scan", "주변 AP 스캔"), ("ble scan", "주변 BLE 기기"),
     ("subghz scan [freq]", "Sub-GHz 수신 (기본 433.92M)"), ("nfc read", "NFC 태그 읽기"),
     ("serial scan", "시리얼 포트·보드레이트 탐지"),
+    ("update [apply]", "최신 코드 확인 (apply=설치, 리빌드 없이)"),
     ("clear", "화면 지우기"), ("quit", "종료"),
 ]
 
@@ -115,6 +116,8 @@ def dispatch(eng, line: str) -> bool:
         _run(eng, "subghz_scan", freq=rest[1] if len(rest) > 1 else "433.92M")
     elif cmd == "serial" and sub == "scan":
         _run(eng, "serial_scan")
+    elif cmd == "update":
+        _run(eng, "update_apply" if sub == "apply" else "update_check")
     else:
         print(f"{R} 모르는 명령:{X} {line}   {D}('help'){X}")
     return True

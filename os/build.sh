@@ -95,7 +95,7 @@ trap "clean_up '$work'" EXIT
 root=$work/root
 
 [ -z "$bundle" ] || python3 -m pip --version >/dev/null || { echo "호스트에 python3-pip이 필요합니다" >&2; exit 1; }
-pkgs=apt,ubuntu-keyring,python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client
+pkgs=apt,ubuntu-keyring,python3,adduser,ca-certificates,tzdata,nano,less,iproute2,openssh-client,git
 if [ $target != mobile ]; then
     pkgs+=,$kernel,initramfs-tools,zstd,systemd-sysv,dbus,libpam-systemd,systemd-timesyncd,udev,kmod
     pkgs+=,sudo,network-manager,wpasupplicant,kbd,kmscon,libgl1-mesa-dri,fonts-nanum-coding,cloud-guest-utils,fdisk
@@ -205,7 +205,7 @@ if [ -n "$lab" ]; then
 fi
 chmod 440 "$root"/etc/sudoers.d/*
 chroot "$root" visudo -cq
-systemctl --root="$root" enable flipflop-grow flipflop-tools NetworkManager systemd-timesyncd
+systemctl --root="$root" enable flipflop-grow flipflop-tools flipflop-update.timer NetworkManager systemd-timesyncd
 if [ -n "$desktop" ]; then
     systemctl --root="$root" enable lightdm
     systemctl --root="$root" set-default graphical.target

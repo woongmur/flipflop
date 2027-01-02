@@ -27,6 +27,7 @@ Flipper Zero·One에서 영감을 받아 **직접 만든** 휴대용 모의해�
 - [orange-pi-zero-2w.md](docs/orange-pi-zero-2w.md) — 보드·부품·**조립 설계도**
 - [hardware/bom.md](hardware/bom.md) — **부품 라인업·구매 링크·연결 방식**([연결 구조도](docs/img/connect-map.png))
 - [can-obd.md](docs/can-obd.md) · [subghz.md](docs/subghz.md) · [badusb.md](docs/badusb.md) · [serial.md](docs/serial.md)
+- [update.md](docs/update.md) — **자기 업데이트**(리빌드 없이 최신 코드로 갱신)
 - [hardware/case/](hardware/case/) — 3D 프린트 케이스(반투명 스모크, **투명 PETG 권장**)
 
 ## 플랫폼

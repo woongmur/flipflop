@@ -158,6 +158,31 @@ def act_serial_scan(eng=None) -> dict:
     return {"title": "Serial 포트", "cols": ["port", "baud", "sample"], "rows": rows}
 
 
+def act_update_check(eng=None) -> dict:
+    from . import update
+    try:
+        st = update.check()
+    except update.UpdateError as exc:
+        return {"title": "업데이트", "cols": ["상태"], "rows": [{"상태": f"확인 실패: {exc}"}]}
+    _log(eng, "update_check", version=st["version"], latest=st["latest"], update=str(st["update"]))
+    state = "업데이트 있음" if st["update"] else "최신"
+    return {"title": "업데이트", "cols": ["상태", "현재", "배포", "최신"],
+            "rows": [{"상태": state, "현재": st["version"],
+                      "배포": st["deployed"][:8] or "—", "최신": st["latest"][:8]}]}
+
+
+def act_update_apply(eng=None) -> dict:
+    from . import update
+    try:
+        res = update.apply()
+    except update.UpdateError as exc:
+        return {"title": "업데이트", "cols": ["상태"], "rows": [{"상태": f"실패: {exc}"}]}
+    _log(eng, "update_apply", to=res["to"], version=res["version"])
+    return {"title": "업데이트", "cols": ["상태", "버전", "커밋"],
+            "rows": [{"상태": "완료 (콘솔 다시 열면 반영)", "버전": res["version"], "커밋": res["to"][:8]}]}
+
+
 ACTIONS = {"wifi_scan": act_wifi_scan, "ble_scan": act_ble_scan,
            "subghz_scan": act_subghz_scan, "nfc_read": act_nfc_read,
-           "serial_scan": act_serial_scan}
+           "serial_scan": act_serial_scan,
+           "update_check": act_update_check, "update_apply": act_update_apply}

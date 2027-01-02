@@ -1056,5 +1056,72 @@ class SetupAndLiveTests(Base):
         self.assertEqual(audit_aps([aps[5]]), [])                    # a clean AP: nothing to flag
 
 
+class UpdaterTests(Base):
+    def _git(self, *a, cwd):
+        subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True,
+                       env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                                GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
+
+    def test_check_and_apply_over_local_remote(self):
+        import importlib
+        pkg = Path("flipflop").resolve()
+        work = self.root
+        remote, inst = work / "remote", work / "inst"
+
+        remote.mkdir()
+        self._git("init", "-q", "-b", "main", cwd=remote)
+        shutil.copytree(pkg, remote / "flipflop", ignore=shutil.ignore_patterns("__pycache__"))
+        self._git("add", "-A", cwd=remote)
+        self._git("commit", "-q", "-m", "v1", cwd=remote)
+
+        inst.mkdir()                                     # an older install, version 0.9.0, no .commit
+        shutil.copytree(pkg, inst / "flipflop", ignore=shutil.ignore_patterns("__pycache__"))
+        (inst / "flipflop" / "__init__.py").write_text('__version__ = "0.9.0"\n')
+
+        env = {"FLIPFLOP_INSTALL": str(inst), "FLIPFLOP_REPO": str(remote),
+               "FLIPFLOP_BRANCH": "main"}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            import flipflop.update as U
+            importlib.reload(U)
+            st = U.check()
+            self.assertTrue(st["update"])
+            self.assertEqual(st["version"], "0.9.0")
+
+            res = U.apply()                              # installs the remote's 1.0.0
+            self.assertEqual(res["version"], __import__("flipflop").__version__)
+            self.assertEqual((inst / "flipflop" / ".commit").read_text().strip(), res["to"])
+            self.assertFalse(U.check()["update"])        # now up to date
+
+            (remote / "flipflop" / "__init__.py").write_text('__version__ = "9.9.9"\n')
+            self._git("add", "-A", cwd=remote)
+            self._git("commit", "-q", "-m", "bump", cwd=remote)
+            self.assertTrue(U.check()["update"])          # sees the new commit
+            self.assertEqual(U.apply()["version"], "9.9.9")
+            self.assertFalse(U.check()["update"])
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            importlib.reload(U)
+
+    def test_token_injected_and_scrubbed(self):
+        import flipflop.update as U
+        self.assertEqual(
+            U._scrub("fatal: https://x-access-token:ghp_secret@github.com/x refused"),
+            "fatal: https://x-access-token:***@github.com/x refused")
+        os.environ["FLIPFLOP_TOKEN"] = "ghp_demo"
+        try:
+            url = U._auth_url("https://github.com/woongmur/flipflop.git")
+            self.assertEqual(url, "https://x-access-token:ghp_demo@github.com/woongmur/flipflop.git")
+            # an already-authed URL is left alone
+            self.assertEqual(U._auth_url("https://u:p@host/x.git"), "https://u:p@host/x.git")
+        finally:
+            os.environ.pop("FLIPFLOP_TOKEN", None)
+
+
 if __name__ == "__main__":
     unittest.main()

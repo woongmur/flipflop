@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for FLIPFLOP updates (daily)
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1d
+Persistent=true
+
+[Install]
+WantedBy=timers.target

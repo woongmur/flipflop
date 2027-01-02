@@ -1,0 +1,13 @@
+[Unit]
+Description=FLIPFLOP self-update (check; install too when AUTO=1)
+Wants=network-online.target
+After=network-online.target time-sync.target flipflop-tools.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flipflop update auto
+Nice=15
+IOSchedulingClass=idle
+# Transient network/repo errors: the timer will try again next cycle.
+SuccessExitStatus=0 1

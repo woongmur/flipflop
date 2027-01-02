@@ -35,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("passwd", help="언락 비밀번호 설정 (root)")
     sub.add_parser("report", help="보고서 생성")
     sub.add_parser("audit", help="감사 로그 검증")
+    upd = sub.add_parser("update", help="최신 코드로 자기 업데이트 (리빌드 불필요)")
+    upd.add_argument("action", nargs="?", choices=["check", "apply", "auto"], default="check")
     args = ap.parse_args(argv)
     if args.cmd is None:
         args.cmd, args.port = "web", 8765
@@ -54,6 +56,21 @@ def _dispatch(args) -> int:
     if args.cmd == "list":
         for m in load_modules().values():
             print(f"{m.side:<5}{m.id:<9}{m.help}")
+        return 0
+    if args.cmd == "update":
+        from . import update as upd
+        conf = upd.config()
+        if args.action in ("check", "auto"):
+            st = upd.check(conf)
+            print(f"현재 {st['version']}  배포 {st['deployed'][:8] or '-'}  최신 {st['latest'][:8]}  ({st['branch']})")
+            if not st["update"]:
+                print("최신입니다.")
+                return 0
+            if args.action == "check" or not upd.auto_on(conf):
+                print("업데이트가 있습니다." + ("" if args.action == "check" else " (AUTO 꺼짐 — 'flipflop update apply')"))
+                return 0
+        res = upd.apply(conf, log=lambda s: print(s, flush=True))
+        print(f"업데이트 완료: {res['version']} ({res['to'][:8]})")
         return 0
     if args.cmd == "passwd":
         first = getpass.getpass("새 언락 비밀번호: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")

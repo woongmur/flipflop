@@ -415,8 +415,56 @@ class Device:
             ("usb", "CAN/OBD", "차량 버스 — 승인 프로젝트용", self._can),
             ("ports", "Serial", "UART/RS232 콘솔 (임베디드)", self._serial),
             ("ports", "BadUSB", "USB 키보드 페이로드 (승인 대상)", self._badusb),
-            ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope)],
+            ("shield", "승인 범위", "대상·기간 설정 (비우면 자유 모드)", self._scope),
+            ("radio", "업데이트", "최신 코드 확인·적용 (리빌드 없이)", self._update)],
             self._stack.pop))
+
+    def _update(self) -> None:
+        from . import update as upd
+        eng, running = self.eng, Running("업데이트", "최신 확인 중")
+
+        def work() -> Page:
+            try:
+                st = upd.check()
+            except upd.UpdateError as exc:
+                return Notice("업데이트", "alert", "확인 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("update_check", version=st["version"],
+                                    deployed=st["deployed"], latest=st["latest"],
+                                    update=str(st["update"]))
+                except OSError:
+                    pass
+            if not st["update"]:
+                return Notice("업데이트", "shield", f"최신입니다 · {st['version']}",
+                              f"커밋 {st['latest'][:8]} · {st['branch']}")
+            note = f"{st['deployed'][:8] or '-'} → {st['latest'][:8]}"
+            return List("업데이트 있음", [
+                ("radio", "지금 업데이트", note, self._update_apply),
+                ("file", "나중에", "돌아가기", self._stack.pop)], f"현재 {st['version']}")
+
+        self._background(running, work)
+
+    def _update_apply(self) -> None:
+        from . import update as upd
+        if self._stack and getattr(self._stack[-1], "title", "") == "업데이트 있음":
+            self._stack.pop()
+        eng, running = self.eng, Running("업데이트", "받는 중…")
+
+        def work() -> Page:
+            try:
+                res = upd.apply(log=lambda s: setattr(running, "target", s))
+            except upd.UpdateError as exc:
+                return Notice("업데이트", "alert", "업데이트 실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("update_apply", to=res["to"], version=res["version"])
+                except OSError:
+                    pass
+            return Notice("업데이트", "shield", f"완료 · {res['version']}",
+                          "새 코드 적용됨. 콘솔·대시보드를 다시 열면 반영됩니다.")
+
+        self._background(running, work)
 
     def _serial(self) -> None:
         from . import serialcon
