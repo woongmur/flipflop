@@ -742,6 +742,12 @@ class Device:
             try:
                 hosts = eng.sweep(progress=tick, networks=None if network is None else [network])
             except ScopeError as exc:
+                if network is not None and not eng.scope.free and "승인 범위 밖" in str(exc):
+                    return self._authorize(
+                        title, str(network), "승인하고 스캔합니다",
+                        apply=lambda: eng.scope.add_target(str(network)),
+                        proceed=lambda: self._sweep(network, title),
+                        audit=dict(event="scope_add", kind="network", value=str(network)))
                 return Notice(title, "alert", "승인 범위가 아닙니다", str(exc))
             except OSError as exc:
                 return Notice(title, "alert", "핑을 쓸 수 없습니다", str(exc))
@@ -761,8 +767,11 @@ class Device:
             return
         net = ipaddress.ip_network(f"{ip}/24", strict=False)
         if not self.eng.scope.free and not any(net.overlaps(sn) for sn in self.eng.scope.networks):
-            self._stack.append(Notice("지금 네트워크", "shield", f"{net}는 승인 범위 밖",
-                                      '"승인 범위" 메뉴에서 이 대역을 추가하면 스캔합니다.'))
+            self._stack.append(self._authorize(
+                "지금 네트워크", str(net), f"{net} 대역을 승인하고 스캔합니다",
+                apply=lambda: self.eng.scope.add_target(str(net)),
+                proceed=lambda: self._sweep(net, f"지금 네트워크 {net}"),
+                audit=dict(event="scope_add", kind="network", value=str(net))))
             return
         self._sweep(net, f"지금 네트워크 {net}")
 
@@ -841,9 +850,18 @@ class Device:
 
         def work() -> Page:
             found: list[Finding] = []
-            for finding in eng.run(module, target):
-                found.append(finding)
-                running.found = len(found)
+            try:
+                for finding in eng.run(module, target):
+                    found.append(finding)
+                    running.found = len(found)
+            except ScopeError as exc:
+                if module.side == "one" and not eng.scope.free and "승인 범위 밖" in str(exc):
+                    return self._authorize(
+                        f"{module.name} · 승인?", target, "승인하고 실행합니다",
+                        apply=lambda: eng.scope.add_target(target),
+                        proceed=lambda: self._run(module, target),
+                        audit=dict(event="scope_add", kind="host", value=target))
+                raise
             return self._results(module.name, found)
 
         self._background(running, work)
@@ -886,6 +904,24 @@ class Device:
         if plan.step and not blocked:        # FLIPFLOP can run this one: the button screen
             self._stack.append(self._prep_screen(p, plan))
             return
+        # The only thing stopping a supported phone is that it is not yet an
+        # authorized target — ask right here instead of making them edit a file.
+        if (plan.step and blocked and self.eng is not None
+                and p.serial not in self.eng.scope.devices):
+            active = True
+            try:
+                self.eng.scope.require_active()
+            except Exception:
+                active = False
+            if active:
+                label = f"{p.model or p.serial} / {p.version}".strip(" /")
+                self._stack.append(self._authorize(
+                    "진단 대상으로 추가?", label, p.serial,
+                    apply=lambda: self.eng.scope.devices.add(p.serial),
+                    proceed=lambda: self._phone(p),
+                    audit=dict(event="scope_device_add", serial=p.serial,
+                               model=p.model or "", version=p.version or "")))
+                return
         rows = [("head", plan.summary), *(("body", n) for n in plan.notes)]
         if blocked:
             rows += [("label", "잠김"), ("body", blocked)]
@@ -893,6 +929,25 @@ class Device:
             rows += [("label", "셸에서 실행"), ("body", f"flipflop phone prep {p.serial}")]
         rows += [("label", "기기"), ("body", f"{p.model} / {p.version}"), ("body", p.serial)]
         self._stack.append(Text("진단폰", rows, plan.tool))
+
+    def _authorize(self, title: str, label: str, note: str,
+                   apply: Callable[[], object], proceed: Callable[[], None],
+                   audit: dict) -> Page:
+        """A 예/아니오 gate that brings a just-found target into scope right here —
+        operator consent, written to engagement.toml and the audit log — then
+        continues. So nothing in hand ever needs a text editor to authorize."""
+        def yes() -> None:
+            self._stack.pop()                               # drop this 예/아니오 page
+            apply()
+            self.eng.scope.save(self.root / "engagement.toml")
+            try:
+                self.eng.audit.write(**audit)
+            except OSError:
+                pass
+            proceed()
+        return List(title, [
+            ("shield", "예 — 승인 대상에 추가", label, yes),
+            ("file", "아니오", "돌아가기", self._stack.pop)], note)
 
     def _prep_screen(self, p: phone.Phone, plan: phone.Plan) -> Prep:
         """The themed Root!/JailBreak! screen; the button runs the real Workshop."""

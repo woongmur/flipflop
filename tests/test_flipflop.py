@@ -1,6 +1,7 @@
 import datetime as dt
 import http.server
 import hashlib
+import ipaddress
 import json
 import os
 import pty
@@ -177,7 +178,9 @@ class ReconTests(Base):
         entry.key("back")                                # back cancels
         self.assertEqual(got[-1], "cancel")
 
-    def test_local_scan_refuses_out_of_scope(self):
+    def test_local_scan_offers_authorize_out_of_scope(self):
+        # Out-of-scope current network no longer dead-ends: it offers 예/아니오,
+        # and 예 authorizes the /24 in place (persisted) instead of a text editor.
         self.eng(networks='["10.9.9.0/24"]')
         dev = Device(self.root)
         with mock.patch("flipflop.device._local_ipv4", return_value="192.168.50.10"):
@@ -186,9 +189,15 @@ class ReconTests(Base):
             dev.press("ok")                              # chooser
             dev._stack[-1].pos = 0                        # 지금 네트워크 스캔
             dev.press("ok")
-        notice = dev._stack[-1]
-        self.assertEqual(type(notice).__name__, "Notice")
-        self.assertIn("승인 범위 밖", notice.head)
+        gate = dev._stack[-1]
+        self.assertEqual(type(gate).__name__, "List")
+        self.assertEqual(gate.title, "지금 네트워크")
+        net = "192.168.50.0/24"
+        self.assertTrue(all(ipaddress.ip_network(net) != n for n in dev.eng.scope.networks))
+        gate.pos = 0                                      # 예 — 승인 대상에 추가
+        dev.press("ok")
+        self.assertIn(ipaddress.ip_network(net), dev.eng.scope.networks)
+        self.assertIn(net, (self.root / "engagement.toml").read_text())
 
 
 class ShellTests(Base):
@@ -966,6 +975,66 @@ class SetupAndLiveTests(Base):
         finally:
             _os.close(m2)
             _os.close(s2fd)
+
+    def test_phone_authorize_in_place(self):
+        from flipflop import phone as phmod
+        from flipflop.device import Device
+        from flipflop.pages import List as LPage
+        from flipflop.prep import Prep
+        self.eng()                                             # scoped+active engagement, no devices
+        dev = Device(self.root)
+        p = phmod.Phone(serial="UDID42", os="ios", state="ready",
+                        model="iPhone10,4", version="16.7.12")
+        real = phmod.plan
+        phmod.plan = lambda ph: phmod.Plan(tool="palera1n", summary="탈옥", notes=[], step="checkm8")
+        try:
+            dev._phone(p)                                      # blocked → 예/아니오 confirm, not a dead end
+            top = dev._stack[-1]
+            self.assertIsInstance(top, LPage)
+            self.assertEqual(top.title, "진단 대상으로 추가?")
+            self.assertNotIn("UDID42", dev.eng.scope.devices)
+            top.pos = 0
+            dev.press("ok")                                    # 예
+            self.assertIn("UDID42", dev.eng.scope.devices)     # authorized + persisted
+            self.assertIn('"UDID42"', (self.root / "engagement.toml").read_text())
+            self.assertIsInstance(dev._stack[-1], Prep)        # straight to jailbreak screen
+            events = [json.loads(l)["event"]
+                      for l in (self.root / "audit.jsonl").read_text().splitlines()]
+            self.assertIn("scope_device_add", events)
+        finally:
+            phmod.plan = real
+
+    def test_host_authorize_in_place(self):
+        import time
+        from flipflop.device import Device
+        from flipflop.pages import List as LPage
+        from flipflop.scope import ScopeError as SE
+        self.eng()                                             # scoped+active, 127.0.0.0/8 only
+        dev = Device(self.root)
+
+        class M:                                               # minimal module stand-in
+            name, icon, help, side, suffixes = "정찰", "target", "", "one", []
+
+        target = "203.0.113.9"                                 # out of scope
+        real_run = dev.eng.run
+        dev.eng.run = lambda mod, tgt: (_ for _ in ()).throw(
+            SE(f"{tgt} ({tgt}): 승인 범위 밖입니다"))
+        dev._run(M(), target)                                  # runs in a thread
+        page = None
+        for _ in range(200):
+            top = dev._stack[-1]
+            if isinstance(top, LPage) and top.title.startswith("정찰"):
+                page = top
+                break
+            time.sleep(0.01)
+        self.assertIsNotNone(page)                             # 예/아니오, not a dead end
+        self.assertNotIn(target, dev.eng.scope.targets)
+        page.pos = 0
+        dev.eng.run = lambda mod, tgt: iter(())                # retry succeeds, no findings
+        dev.press("ok")                                        # 예
+        self.assertIn(target, dev.eng.scope.targets)           # authorized + persisted
+        self.assertIn(target, (self.root / "engagement.toml").read_text())
+        dev.eng.run = real_run
 
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
