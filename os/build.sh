@@ -173,6 +173,13 @@ if [ -n "$desktop" ]; then
     chroot "$root" groupadd -f autologin
     chroot "$root" groupadd -f nopasswdlogin
     chroot "$root" usermod -aG autologin,nopasswdlogin flip
+    # Put the three FLIPFLOP launchers on flip's desktop, owned and executable.
+    install -d -m 755 "$root/home/flip/Desktop"
+    for a in flipflop-dashboard flipflop-console flipflop; do
+        cp "$root/usr/share/applications/$a.desktop" "$root/home/flip/Desktop/"
+    done
+    chmod +x "$root/home/flip/Desktop/"*.desktop
+    chroot "$root" chown -R flip:flip /home/flip/Desktop
 fi
 if [ -n "$bundle" ]; then
     python3 -m pip download -q --only-binary :all: --python-version 3.12 -d "$root/tmp/wheels" $pip
