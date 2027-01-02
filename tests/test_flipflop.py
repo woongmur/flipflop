@@ -907,6 +907,13 @@ class SetupAndLiveTests(Base):
             self.assertIn("login", res["sample"])
             serialcon.send_line(dev, 115200, "help", wait=0.2)         # writes to the device
             self.assertIn("help", _os.read(master, 64).decode())       # master sees it
+            import struct as _st                                        # custom baud (K-line)
+            fd = serialcon._open(dev, serialcon.KLINE_BAUD)
+            buf = bytearray(_st.calcsize(serialcon._TERMIOS2))
+            import fcntl as _f
+            _f.ioctl(fd, serialcon._TCGETS2, buf, True)
+            self.assertEqual(_st.unpack(serialcon._TERMIOS2, buf)[24], 10400)
+            _os.close(fd)
         finally:
             _os.close(master)
             _os.close(slave)

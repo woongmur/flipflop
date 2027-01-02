@@ -41,11 +41,36 @@ def available() -> bool:
     return bool(ports())
 
 
-def _baud(rate: int) -> int:
-    const = getattr(__import__("termios"), f"B{rate}", None)
-    if const is None:
-        raise SerialError(f"지원하지 않는 보드레이트: {rate}")
-    return const
+KLINE_BAUD = 10400   # automotive K-line (KWP2000 / ISO 9141), a non-POSIX rate
+
+# termios2 ioctl, for baud rates POSIX has no Bxxxx constant for (e.g. K-line's
+# 10400). Linux / asm-generic arches only (x86, ARM, ARM64 — FLIPFLOP's targets).
+_TCGETS2 = 0x802C542A
+_TCSETS2 = 0x402C542B
+_BOTHER = 0o010000
+_CBAUD = 0o010017
+_TERMIOS2 = "=4IB19B2I"   # iflag oflag cflag lflag · c_line · 19×c_cc · ispeed ospeed
+
+
+def _baud_const(rate: int):
+    """The Bxxxx termios constant for a standard rate, or None if POSIX has none."""
+    return getattr(__import__("termios"), f"B{rate}", None)
+
+
+def _set_custom_baud(fd: int, rate: int) -> None:
+    """Set an arbitrary baud via termios2/BOTHER (Linux). Assumes raw 8N1 is already
+    configured; this only overrides the speed."""
+    import fcntl
+    import struct
+    try:
+        buf = bytearray(struct.calcsize(_TERMIOS2))
+        fcntl.ioctl(fd, _TCGETS2, buf, True)
+        v = list(struct.unpack(_TERMIOS2, buf))
+        v[2] = (v[2] & ~_CBAUD) | _BOTHER            # cflag → custom-baud mode
+        v[24] = v[25] = rate                         # c_ispeed / c_ospeed
+        fcntl.ioctl(fd, _TCSETS2, struct.pack(_TERMIOS2, *v))
+    except OSError as exc:
+        raise SerialError(f"커스텀 보드레이트 {rate} 설정 실패 (리눅스 전용): {exc}") from None
 
 
 def _open(dev: str, rate: int, write: bool = False) -> int:
@@ -55,17 +80,24 @@ def _open(dev: str, rate: int, write: bool = False) -> int:
         fd = os.open(dev, flags)
     except OSError as exc:
         raise SerialError(f"{dev} 열기 실패: {exc}") from None
+    std = _baud_const(rate)
     try:
         a = termios.tcgetattr(fd)
         a[0] = termios.IGNPAR                                   # iflag
         a[1] = 0                                                # oflag
         a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL     # cflag: 8N1
         a[3] = 0                                                # lflag: raw
-        a[4] = a[5] = _baud(rate)                               # ispeed/ospeed
+        a[4] = a[5] = std if std is not None else termios.B9600  # placeholder if custom
         termios.tcsetattr(fd, termios.TCSANOW, a)
     except termios.error as exc:
         os.close(fd)
         raise SerialError(f"{dev} 설정 실패: {exc}") from None
+    if std is None:                                             # non-POSIX rate → termios2
+        try:
+            _set_custom_baud(fd, rate)
+        except SerialError:
+            os.close(fd)
+            raise
     return fd
 
 

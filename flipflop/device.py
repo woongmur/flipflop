@@ -437,6 +437,8 @@ class Device:
         for b in serialcon.COMMON_BAUDS:
             items.append(("ports", str(b), "이 보드레이트로 열기",
                           lambda b=b: self._stack.append(self._serial_actions(dev, b))))
+        items.append(("usb", str(serialcon.KLINE_BAUD), "자동차 K-line (커스텀 baud)",
+                      lambda: self._stack.append(self._serial_actions(dev, serialcon.KLINE_BAUD))))
         self._stack.append(List(f"Serial · {os.path.basename(dev)}", items, "보드레이트 선택"))
 
     def _serial_actions(self, dev: str, baud: int, note: str = "") -> Page:

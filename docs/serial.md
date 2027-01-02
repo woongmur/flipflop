@@ -15,8 +15,14 @@
   - **9600** — 구형·저가 MCU
   - **4800** — **선박(NMEA 0183 해양 표준)**
   - **2400 / 1200** — 오래된 산업 시리얼
-  - 자동차 **K-line(KWP2000/ISO 9141)**은 비표준 10400 baud라 termios 프리셋으로
-    안 잡힙니다 — 최신 차량은 **도구 → CAN/OBD** 모듈을 쓰세요.
+  - **10400 · 자동차 K-line(KWP2000/ISO 9141)** — POSIX에 없는 비표준 baud라
+    리눅스 `termios2`(BOTHER) ioctl로 설정. 프리셋에 별도 항목으로 있음.
+
+> 🚗 **K-line 주의** — 10400 baud 설정은 되지만, K-line은 단선 양방향(K/L 라인,
+> ~12V)이라 **평범한 USB-TTL로는 전기적으로 통신 불가**. L9637D 같은 K-line
+> 트랜시버와 초기화 시퀀스(5-baud/fast init)가 따로 필요합니다. 최신 차량은
+> 거의 CAN이니 **도구 → CAN/OBD**를 먼저 보세요. 커스텀 baud는 리눅스 전용
+> (asm-generic 아키텍처 — x86·ARM·ARM64).
 - **부트로그 캡처** — 8초 수신해 `captures/serial-*.log`로 저장(감사: `serial_capture`)
 - **명령 전송** — 한 줄(CRLF) 보내고 응답 수신(감사: `serial_send`). 승인 대상만.
 
