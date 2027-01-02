@@ -7,6 +7,9 @@
 - **K-line 진단**(Serial 10400) — 자동차 ECU(KWP2000/ISO 9141-2). 5-baud 슬로우 init /
   패스트 init, ECU 식별·DTC 읽기(읽기 전용, 감사). 비표준 10400 baud는 termios2로,
   단선 에코 처리. L9637D 트랜시버 필요.
+- **K-line 자동 연결 + DTC 클리어** — 연결 시 init·주소·프로토콜 자동탐지(패스트→슬로우
+  주소 스윕, 키바이트로 ISO9141/KWP 판별), clearDiagnosticInformation(0x14)로 고장코드
+  삭제(확인 단계·감사 kline_clear).
 
 ## v1.0.0
 

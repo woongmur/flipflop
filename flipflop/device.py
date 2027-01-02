@@ -453,9 +453,11 @@ class Device:
 
     def _kline(self, dev: str) -> None:
         self._stack.append(List("K-line 진단", [
+            ("radio", "자동 연결 스캔", "init·주소 자동탐지 · 식별·DTC", lambda: self._kline_scan(dev, "auto")),
             ("usb", "슬로우 init 스캔", "5-baud init · ECU 식별·DTC", lambda: self._kline_scan(dev, "slow")),
-            ("usb", "패스트 init 스캔", "WuP init · ECU 식별·DTC", lambda: self._kline_scan(dev, "fast"))],
-            "승인 차량만 · 읽기 전용"))
+            ("usb", "패스트 init 스캔", "WuP init · ECU 식별·DTC", lambda: self._kline_scan(dev, "fast")),
+            ("alert", "DTC 클리어", "고장코드 삭제 (쓰기)", lambda: self._kline_clear_confirm(dev))],
+            "승인 차량만"))
 
     def _kline_scan(self, dev: str, mode: str) -> None:
         from . import kline
@@ -470,18 +472,51 @@ class Device:
             if eng is not None:
                 try:
                     eng.audit.write("kline_scan", dev=os.path.basename(dev), mode=mode,
-                                    dtcs=str(len(res["dtcs"])))
+                                    protocol=res.get("protocol") or "?", dtcs=str(len(res["dtcs"])))
                 except OSError:
                     pass
             kb = res["keybytes"]
-            rows = [("head", f"ECU 식별 · {mode} init")]
+            rows = [("head", res.get("protocol") or f"{mode} init")]
+            addr = res.get("address")
             if kb:
-                rows.append(("body", f"keybytes {kb[0]:02X} {kb[1]:02X}"))
+                rows.append(("body", f"KB {kb[0]:02X} {kb[1]:02X}"
+                             + (f" · addr {addr:02X}" if addr is not None else "")))
             rows.append(("body", res["ident"][:46]))
             rows.append(("label", f"DTC {len(res['dtcs'])}개"))
             for code in (res["dtcs"][:10] or ["(없음)"]):
                 rows.append(("body", code))
             return Text("K-line 결과", rows, os.path.basename(dev))
+
+        self._background(running, work)
+
+    def _kline_clear_confirm(self, dev: str) -> None:
+        self._stack.append(List("DTC 클리어", [
+            ("alert", "지우기 실행", "ECU 고장코드를 모두 삭제", lambda: self._kline_clear(dev)),
+            ("file", "취소", "돌아가기", self._stack.pop)],
+            "되돌릴 수 없음 · 승인 차량만"))
+
+    def _kline_clear(self, dev: str) -> None:
+        from . import kline
+        eng = self.eng
+        running = Running("K-line", "자동 연결 · DTC 삭제")
+
+        def work() -> Page:
+            try:
+                sess = kline.auto_init(dev)
+                try:
+                    ok = kline.clear_dtcs(sess)
+                finally:
+                    sess.close()
+            except kline.KLineError as exc:
+                return Notice("DTC 클리어", "alert", "실패", str(exc))
+            if eng is not None:
+                try:
+                    eng.audit.write("kline_clear", dev=os.path.basename(dev),
+                                    result="ok" if ok else "거부")
+                except OSError:
+                    pass
+            return Notice("DTC 클리어", "usb", "완료" if ok else "거부됨",
+                          "고장코드를 삭제했습니다." if ok else "ECU가 삭제를 거부했습니다.")
 
         self._background(running, work)
 

@@ -32,8 +32,23 @@ TESTER_PRESENT = 0x3E
 READ_ECU_ID = 0x1A                          # + identification option byte
 READ_DTC = 0x18                             # read diagnostic trouble codes by status
 READ_DATA_LOCAL = 0x21                      # read data by local identifier
+CLEAR_DTC = 0x14                            # clear diagnostic information (write)
 POSITIVE = 0x40
 NEG = 0x7F                                   # negative-response marker
+
+SLOW_ADDRS = (0x33, 0x11, 0x10)            # addresses to try during auto-detect
+
+
+def protocol_name(keybytes) -> str:
+    """Name the protocol variant from the init key bytes."""
+    if not keybytes:
+        return "KWP2000"
+    kb1, kb2 = keybytes
+    if kb2 == 0x8F:
+        return "KWP2000 (ISO 14230)"
+    if (kb1, kb2) in ((0x08, 0x08), (0x94, 0x94)):
+        return "ISO 9141-2"
+    return f"ISO/KWP (KB {kb1:02X}{kb2:02X})"
 
 
 class KLineError(Exception):
@@ -120,6 +135,7 @@ class Session:
                  source: int = TESTER, log=None):
         self.dev, self.fd, self.keybytes = dev, fd, keybytes
         self.target, self.source, self.log = target, source, log
+        self.address, self.protocol = target, None      # filled in by auto_init
 
     def request(self, *data: int, wait: float = 1.0) -> list[dict]:
         import termios
@@ -208,6 +224,32 @@ def fast_init(dev: str, target: int = ECU, source: int = TESTER, log=None) -> Se
     return sess
 
 
+def auto_init(dev: str, log=None) -> Session:
+    """Detect the init and address on connect: try fast init (KWP2000), then slow
+    init across the common addresses. Fills in session.protocol and .address."""
+    try:
+        sess = fast_init(dev, log=log)
+        sess.protocol, sess.address = "KWP2000 (fast)", ECU
+        return sess
+    except KLineError:
+        pass
+    for addr in SLOW_ADDRS:
+        try:
+            sess = slow_init(dev, addr=addr, log=log)
+            sess.protocol, sess.address = protocol_name(sess.keybytes), addr
+            return sess
+        except KLineError:
+            continue
+    raise KLineError("자동 연결 실패 — 트랜시버·배선·점화 ON(IG)을 확인하세요.")
+
+
+def clear_dtcs(session: "Session", group: int = 0xFF00) -> bool:
+    """clearDiagnosticInformation (0x14). Erases stored trouble codes. A write —
+    authorized vehicles only; the caller confirms and logs it."""
+    resp = session.request(CLEAR_DTC, (group >> 8) & 0xFF, group & 0xFF, wait=1.5)
+    return any(m["data"] and m["data"][0] == CLEAR_DTC + POSITIVE for m in resp)
+
+
 def _decode_dtcs(payload: bytes) -> list[str]:
     """Turn raw DTC bytes into P/C/B/U codes (2 bytes each, ISO 15031-6 encoding)."""
     codes = []
@@ -220,9 +262,22 @@ def _decode_dtcs(payload: bytes) -> list[str]:
     return codes
 
 
-def scan(dev: str, mode: str = "slow", log=None) -> dict:
-    """Init, read ECU identification and stored DTCs, then close. Read-only."""
-    sess = slow_init(dev, log=log) if mode == "slow" else fast_init(dev, log=log)
+def _begin(dev: str, mode: str, log=None) -> "Session":
+    if mode == "auto":
+        return auto_init(dev, log=log)
+    if mode == "fast":
+        sess = fast_init(dev, log=log)
+        sess.protocol = "KWP2000 (fast)"
+        return sess
+    sess = slow_init(dev, log=log)
+    sess.protocol = protocol_name(sess.keybytes)
+    return sess
+
+
+def scan(dev: str, mode: str = "auto", log=None) -> dict:
+    """Init (auto/slow/fast), read ECU identification and stored DTCs, then close.
+    Read-only."""
+    sess = _begin(dev, mode, log=log)
     try:
         ident = sess.request(READ_ECU_ID, 0x9B)             # ECU identification table
         id_bytes = b"".join(m["data"][1:] for m in ident
@@ -232,7 +287,7 @@ def scan(dev: str, mode: str = "slow", log=None) -> dict:
         dtc_bytes = b"".join(m["data"][1:] for m in dtc
                             if m["data"] and m["data"][0] == READ_DTC + POSITIVE)
         codes = _decode_dtcs(dtc_bytes)
-        return {"mode": mode, "keybytes": sess.keybytes,
-                "ident": ident_txt[:120], "dtcs": codes}
+        return {"mode": mode, "keybytes": sess.keybytes, "protocol": sess.protocol,
+                "address": sess.address, "ident": ident_txt[:120], "dtcs": codes}
     finally:
         sess.close()

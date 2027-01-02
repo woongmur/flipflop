@@ -947,10 +947,25 @@ class SetupAndLiveTests(Base):
             _os.write(master, bytes([0x55, 0x08, 0x8F]))
             s2 = kline.slow_init(dev)
             self.assertEqual(s2.keybytes, (0x08, 0x8F))
+            # clear_dtcs: ECU sends the positive 0x54 response
+            clear = kline.build_request(bytes([kline.CLEAR_DTC + kline.POSITIVE]),
+                                        target=kline.TESTER, source=kline.ECU)
+            _os.write(master, clear)
+            self.assertTrue(kline.clear_dtcs(s2))
             _os.close(s2.fd)
         finally:
             _os.close(master)
             _os.close(slave)
+        # protocol naming + auto_init failure path (nothing answers)
+        self.assertEqual(kline.protocol_name((0x08, 0x8F)), "KWP2000 (ISO 14230)")
+        self.assertEqual(kline.protocol_name((0x08, 0x08)), "ISO 9141-2")
+        m2, s2fd = _os.openpty()
+        try:
+            with self.assertRaises(kline.KLineError):
+                kline.auto_init(_os.ttyname(s2fd))
+        finally:
+            _os.close(m2)
+            _os.close(s2fd)
 
     def test_guard_audits_nearby_aps(self):
         from flipflop.wifi import AP, audit_aps
